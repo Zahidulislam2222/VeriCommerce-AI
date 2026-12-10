@@ -1,0 +1,4 @@
+{
+  "product": "query VeriCommerceProductValue($id: ID!) { product(id: $id) { id descriptionHtml updatedAt } }",
+  "update": "mutation VeriCommercePublish($product: ProductUpdateInput!) { productUpdate(product: $product) { product { id descriptionHtml updatedAt } userErrors { field message } } }"
+}

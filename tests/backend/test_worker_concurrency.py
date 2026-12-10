@@ -40,8 +40,18 @@ def test_expired_claim_cannot_duplicate_newer_workers_draft(
                 raise RuntimeError("Concurrency-test barrier timed out")
 
     monkeypatch.setattr(jobs, "transaction", paused_transaction)
+
+    def stalled_worker() -> bool:
+        # Workers visit at most `worker_tenant_batch` workspaces per pass, oldest-visited first; with
+        # more workspaces than that, reaching this one can take several bounded passes.
+        for _ in range(20):
+            jobs.process_one(settings)
+            if claimed.is_set():
+                return True
+        return False
+
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="stalled") as pool:
-        stale_worker = pool.submit(jobs.process_one, settings)
+        stale_worker = pool.submit(stalled_worker)
         assert claimed.wait(timeout=10)
         with transaction(settings, tenant_id) as db:
             db.execute(

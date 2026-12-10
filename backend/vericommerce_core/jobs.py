@@ -120,6 +120,9 @@ def process_one(settings: Settings) -> bool:
                 "AND lease_until<now() AND attempts>=%s",
                 (tenant_id, settings.worker_max_attempts),
             )
+            from .publishing import settle_abandoned
+
+            settle_abandoned(db, tenant_id, settings)
             row = db.execute(
                 "SELECT * FROM jobs WHERE tenant_id=%s AND attempts<%s AND available_at<=now() "
                 "AND (status='queued' OR (status='running' AND lease_until<now())) "
@@ -136,6 +139,27 @@ def process_one(settings: Settings) -> bool:
             )
         started = time.perf_counter()
         try:
+            if job["kind"] in {"publish", "reverse"}:
+                # Store writes run outside any transaction; the module fences on the claim itself.
+                from .publishing import run_job
+
+                attempt = job["attempts"] + 1
+                outcome = run_job(settings, tenant_id, job, attempt)
+                with transaction(settings, tenant_id) as db:
+                    db.execute(
+                        "UPDATE jobs SET status='succeeded',result=%s,error=NULL,lease_until=NULL "
+                        "WHERE tenant_id=%s AND id=%s AND status='running' AND attempts=%s",
+                        (Jsonb(outcome), tenant_id, job["id"], attempt),
+                    )
+                log(
+                    logging.INFO,
+                    "job.succeeded",
+                    job_id=str(job["id"]),
+                    kind=job["kind"],
+                    attempt=attempt,
+                    duration_ms=round((time.perf_counter() - started) * 1000, 1),
+                )
+                return True
             with transaction(settings, tenant_id) as db:
                 # Claim attempts fence a paused worker after its expired lease was reclaimed.
                 owned = db.execute(

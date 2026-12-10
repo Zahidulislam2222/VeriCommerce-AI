@@ -36,6 +36,8 @@ TENANT_TABLES = (
     "benchmark_reviews",
     "idempotency_keys",
     "assistant_feedback",
+    "publishing_targets",
+    "publications",
 )
 GLOBAL_TABLES = (
     "demo_sessions",
@@ -51,6 +53,7 @@ GLOBAL_TABLES = (
     "account_mfa",
     "erasure_log",
     "member_invitations",
+    "ops_flags",
 )
 
 

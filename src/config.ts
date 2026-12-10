@@ -34,7 +34,7 @@ export const appConfig = Object.freeze({
     benchmarkProductPrefix: 'benchmark-product-',
     phasePaths: { capabilities: '/capabilities', auth: '/auth', tenantSelect: '/auth/tenant/select', uploads: '/uploads',
       intelligence: '/intelligence', imageReviews: '/image-reviews', relations: '/relations',
-      context: '/context', benchmarks: '/benchmarks', dataset: '/benchmark-dataset', datasetReviews: '/benchmark-reviews', snapshot: '/snapshot', shopify: '/shopify' },
+      context: '/context', benchmarks: '/benchmarks', dataset: '/benchmark-dataset', datasetReviews: '/benchmark-reviews', snapshot: '/snapshot', shopify: '/shopify', publishing: '/publishing', modelRegistry: '/model-registry', recommendations: '/recommendations' },
     approveSuffix: '/approve',
     exportSuffix: '/export',
     paths: { session: '/session', overview: '/overview', products: '/products', sources: '/sources',

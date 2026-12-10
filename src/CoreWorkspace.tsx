@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, Check, Clock3, Download, FileText, FlaskConical, History, Layers3, LayoutDashboard, LoaderCircle, MessageSquare, RefreshCw, Search, ShieldCheck, Sparkles, Upload, Users, Link, GitCompareArrows, ScanEye } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Check, Clock3, Download, FileText, FlaskConical, History, Layers3, LayoutDashboard, LoaderCircle, MessageSquare, RefreshCw, Search, ShieldCheck, Sparkles, Upload, Users, Link, GitCompareArrows, ScanEye, Send, Compass } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Brand, Modal } from './components';
 import { appConfig } from './config';
@@ -10,6 +10,9 @@ import { CoreError, CoreRequestStopped, WorkspaceScopeError, ensureSession, getW
 import type { Answer, AuditEvent, CoreDraft, CoreProduct, CoreSource, CoreView, Evaluation, Evidence, Job, Overview } from './core/types';
 import type { AccountState, PlatformCapabilities } from './core/phase-types';
 import { AccountPanel, StorePanel } from './core/AccountPanel';
+import PublishingPanel from './core/PublishingPanel';
+import ModelRegistryPanel from './core/ModelRegistryPanel';
+import RecommendationsPanel from './core/RecommendationsPanel';
 import { AnswerFeedback } from './core/AnswerFeedback';
 import { JobsPanel, SourceHistory, UploadPanel } from './core/EvidenceOperations';
 import { RetrievalPanel, BenchmarkPanel } from './core/RetrievalPanel';
@@ -17,7 +20,7 @@ import ReviewPanel from './core/ReviewPanel';
 import './core/styles.css';
 import './core/phase.css';
 
-const icons: Record<CoreView, LucideIcon> = { overview: LayoutDashboard, ask: MessageSquare, evidence: BookOpen, drafts: Sparkles, import: Upload, lab: FlaskConical, activity: History, account: Users, connections: Link, compare: GitCompareArrows, review: ScanEye };
+const icons: Record<CoreView, LucideIcon> = { overview: LayoutDashboard, ask: MessageSquare, evidence: BookOpen, drafts: Sparkles, import: Upload, lab: FlaskConical, activity: History, account: Users, connections: Link, publishing: Send, recommend: Compass, compare: GitCompareArrows, review: ScanEye };
 const menu = [...copy.navigation, ...phaseCopy.navigation];
 const titles: Record<CoreView, string> = { ...copy.titles, ...phaseCopy.titles };
 const descriptions: Record<CoreView, string> = { ...copy.descriptions, ...phaseCopy.descriptions };
@@ -307,11 +310,13 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
             if (new TextEncoder().encode(catalog).length > appConfig.core.importMaxBytes) throw new Error(copy.errors.importSize);
             await runJob(paths.ingestions, data); setAnswer(null); setNotice(copy.imported);
           }); }}><div className="core-import-heading"><label htmlFor="core-catalog">{copy.importLabel}</label><button type="button" className="text-link" onClick={() => setCatalog(JSON.stringify({ products: fixture.products, sources: fixture.sources }, null, 2))}>{copy.sampleButton}<FileText size={15} /></button></div><textarea id="core-catalog" rows={18} spellCheck={false} required value={catalog} onChange={(event) => setCatalog(event.target.value)} aria-describedby="core-import-hint" /><p id="core-import-hint">{copy.importHint}</p><button className="button" disabled={!!busy || !canEdit || !catalog.trim()}>{copy.importButton}<Upload size={16} /></button></form></>}
-          {view === 'lab' && <><BenchmarkPanel account={snapshot.account} busy={!!busy} run={phaseRun} /><section className="core-evaluation"><button className="button" disabled={!!busy || !canEdit} onClick={() => void perform(copy.evaluating, async () => { await postOnce<Evaluation>(paths.evaluations, {}); await refresh(); })}>{copy.evaluateButton}<FlaskConical size={17} /></button>{latestEvaluation ? <><div className="core-evaluation-summary"><strong>{latestEvaluation.passed}<span> / {latestEvaluation.total}</span></strong><div><h2>{copy.labels.measuredTitle}</h2><p>{copy.labels.recall}: {(latestEvaluation.retrieval_recall_at_k * 100).toFixed(0)}% · {copy.labels.abstention}: {(latestEvaluation.abstention_accuracy * 100).toFixed(0)}%</p><small>{when(latestEvaluation.created_at)} · {latestEvaluation.dataset_version} · {latestEvaluation.method}</small></div></div><div className="core-evaluation-cases">{latestEvaluation.cases.map((item) => <article key={item.id}><span className={item.passed ? 'passed' : 'failed'}>{item.passed ? 'PASS' : 'FAIL'}</span><div><h3>{item.query}</h3><p>{item.actual_abstain ? copy.labels.abstained : `${copy.labels.retrieved}: ${item.retrieved_source_ids.join(', ')}`}</p></div></article>)}</div></> : <p className="core-empty">{copy.evaluationEmpty}</p>}</section></>}
+          {view === 'lab' && <><BenchmarkPanel account={snapshot.account} busy={!!busy} run={phaseRun} /><ModelRegistryPanel /><section className="core-evaluation"><button className="button" disabled={!!busy || !canEdit} onClick={() => void perform(copy.evaluating, async () => { await postOnce<Evaluation>(paths.evaluations, {}); await refresh(); })}>{copy.evaluateButton}<FlaskConical size={17} /></button>{latestEvaluation ? <><div className="core-evaluation-summary"><strong>{latestEvaluation.passed}<span> / {latestEvaluation.total}</span></strong><div><h2>{copy.labels.measuredTitle}</h2><p>{copy.labels.recall}: {(latestEvaluation.retrieval_recall_at_k * 100).toFixed(0)}% · {copy.labels.abstention}: {(latestEvaluation.abstention_accuracy * 100).toFixed(0)}%</p><small>{when(latestEvaluation.created_at)} · {latestEvaluation.dataset_version} · {latestEvaluation.method}</small></div></div><div className="core-evaluation-cases">{latestEvaluation.cases.map((item) => <article key={item.id}><span className={item.passed ? 'passed' : 'failed'}>{item.passed ? 'PASS' : 'FAIL'}</span><div><h3>{item.query}</h3><p>{item.actual_abstain ? copy.labels.abstained : `${copy.labels.retrieved}: ${item.retrieved_source_ids.join(', ')}`}</p></div></article>)}</div></> : <p className="core-empty">{copy.evaluationEmpty}</p>}</section></>}
           {view === 'activity' && <><JobsPanel canEdit={canEdit} busy={!!busy} run={phaseRun} refresh={refresh} /><div className="core-activity">{snapshot.events.map((event) => <article key={event.id}><Clock3 size={18} aria-hidden="true" /><div><h2>{event.action.replaceAll('_', ' ')}</h2><p>{event.entity_id}</p></div><time dateTime={event.created_at}>{when(event.created_at)}</time></article>)}{!snapshot.events.length && <p className="core-empty">{copy.emptyActivity}</p>}</div></>}
           </>}
           {view === 'account' && <AccountPanel account={snapshot.account} workspaceAvailable={!snapshot.workspaceError} busy={!!busy} run={phaseRun} onIdentityChange={changeIdentity} recoveryCodes={recovery && recovery.owner === snapshot.account.user?.id ? recovery.codes : null} onRecoveryCodes={(codes) => { const owner = snapshot.account.user?.id; setRecovery(codes && owner ? { owner, codes } : null); }} />}
           {!snapshot.workspaceError && view === 'connections' && <StorePanel account={snapshot.account} busy={!!busy} run={phaseRun} />}
+          {!snapshot.workspaceError && view === 'recommend' && <RecommendationsPanel products={snapshot.products} busy={!!busy} run={phaseRun} />}
+          {!snapshot.workspaceError && view === 'publishing' && <PublishingPanel drafts={snapshot.drafts} account={snapshot.account} busy={!!busy} run={phaseRun} refresh={refresh} />}
           {!snapshot.workspaceError && view === 'compare' && <RetrievalPanel products={snapshot.products} capabilities={snapshot.capabilities} busy={!!busy} run={phaseRun} />}
           {!snapshot.workspaceError && view === 'review' && <ReviewPanel products={snapshot.products} account={snapshot.account} busy={!!busy} run={phaseRun} />}
         </Fragment>}

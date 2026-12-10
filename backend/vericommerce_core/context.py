@@ -15,6 +15,38 @@ from .retrieval import RetrievalEngine
 from .uploads import policy
 
 
+def dense_similarities(
+    engine: RetrievalEngine, passages: list[dict[str, Any]], query: str
+) -> dict[str, float]:
+    """Cosine similarity of each passage to the query (passages above the configured floor only).
+
+    Passages without a current embedding are embedded in memory under the engine lock.
+    The caller checks that the dense model is available.
+    """
+    with engine.lock:
+        missing = [
+            p
+            for p in passages
+            if p.get("embedding") is None or p.get("embedding_revision") != engine.settings.embedding_revision
+        ]
+        if missing:
+            vectors = list(
+                engine.model.embed(
+                    [p["text"] for p in missing], batch_size=engine.settings.embedding_batch_size
+                )
+            )
+            for passage, vector in zip(missing, vectors, strict=True):
+                passage["embedding"] = vector.tolist()
+                passage["embedding_revision"] = engine.settings.embedding_revision
+        query_vector = np.asarray(next(iter(engine.model.query_embed(query))), dtype=np.float32)
+    result = {}
+    for passage in passages:
+        similarity = float(np.dot(query_vector, np.asarray(passage["embedding"], dtype=np.float32)))
+        if math.isfinite(similarity) and similarity >= engine.settings.dense_min_similarity:
+            result[str(passage["passage_id"])] = similarity
+    return result
+
+
 def rank_passages(
     engine: RetrievalEngine, passages: list[dict[str, Any]], request: ContextInput
 ) -> dict[str, Any]:
@@ -41,28 +73,9 @@ def rank_passages(
     lexical.sort(key=lambda item: (-item[1], item[0]))
     dense = []
     if request.method != "keyword" and passages and tokens:
-        with engine.lock:
-            missing = [
-                p
-                for p in passages
-                if p.get("embedding") is None
-                or p.get("embedding_revision") != engine.settings.embedding_revision
-            ]
-            if missing:
-                vectors = list(
-                    engine.model.embed(
-                        [p["text"] for p in missing], batch_size=engine.settings.embedding_batch_size
-                    )
-                )
-                for passage, vector in zip(missing, vectors, strict=True):
-                    passage["embedding"] = vector.tolist()
-                    passage["embedding_revision"] = engine.settings.embedding_revision
-            query_vector = np.asarray(next(iter(engine.model.query_embed(request.query))), dtype=np.float32)
-        for passage in passages:
-            similarity = float(np.dot(query_vector, np.asarray(passage["embedding"], dtype=np.float32)))
-            if math.isfinite(similarity) and similarity >= engine.settings.dense_min_similarity:
-                dense.append((str(passage["passage_id"]), similarity))
-        dense.sort(key=lambda item: (-item[1], item[0]))
+        dense = sorted(
+            dense_similarities(engine, passages, request.query).items(), key=lambda item: (-item[1], item[0])
+        )
     if request.method == "keyword":
         ranking = lexical
     elif request.method == "dense":

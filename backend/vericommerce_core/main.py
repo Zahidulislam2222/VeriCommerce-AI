@@ -58,9 +58,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     shopify_routes.install(app, config)
     operations.install(app, config, engine)
     data_rights.install(app, config)
+    from .model_registry import router as model_registry_router
     from .phase_routes import router
+    from .publishing import router as publishing_router
+    from .recommendations import router as recommendations_router
 
     app.include_router(router)
+    app.include_router(publishing_router)
+    app.include_router(model_registry_router)
+    app.include_router(recommendations_router)
 
     @app.exception_handler(psycopg.Error)
     async def database_error(_: Request, error: psycopg.Error) -> JSONResponse:

@@ -100,6 +100,7 @@ export VC_MIGRATIONS_PATH="$PWD/backend/migrations"
 export VC_INTELLIGENCE_POLICY_PATH="$PWD/backend/data/intelligence.json"
 export VC_BENCHMARK_PATH="$PWD/backend/data/benchmark.json"
 export VC_BENCHMARK_AGENT_REVIEW_PATH="$PWD/backend/data/benchmark-agent-review.json"
+export VC_MODEL_REGISTRY_PATH="$PWD/backend/data/model_registry.json"
 export VC_SHOPIFY_QUERY_PATH="$PWD/backend/data/shopify_graphql.json"
 python -m pytest -q tests/backend tests/infra
 ```

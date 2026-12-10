@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     ops_token_sha256: SecretStr | None = None
     ops_backup_token_sha256: SecretStr | None = None
     ops_erasure_token_sha256: SecretStr | None = None
+    ops_publishing_token_sha256: SecretStr | None = None
     db_lock_timeout_ms: int = Field(default=5000, ge=100, le=60000)
     db_idle_in_transaction_timeout_ms: int = Field(default=60000, ge=1000, le=600000)
     assistant_enabled: bool = True
@@ -133,9 +134,7 @@ class Settings(BaseSettings):
     parser_memory_bytes: int = Field(default=536870912, ge=134217728, le=1073741824)
     parser_max_text_chars: int = Field(default=100000, ge=1024, le=1000000)
     parser_max_result_bytes: int = Field(default=4194304, ge=1024, le=16777216)
-    document_chunk_chars: int = Field(
-        default=CLAIM_PASSAGE_MAX_CHARS, ge=1, le=CLAIM_PASSAGE_MAX_CHARS
-    )
+    document_chunk_chars: int = Field(default=CLAIM_PASSAGE_MAX_CHARS, ge=1, le=CLAIM_PASSAGE_MAX_CHARS)
     context_max_chars: int = Field(default=12000, ge=1000, le=50000)
     context_max_passages: int = Field(default=10, ge=1, le=100)
     max_relations: int = Field(default=1000, ge=1, le=10000)
@@ -144,6 +143,11 @@ class Settings(BaseSettings):
     benchmark_agent_review_path: Path = (
         Path(__file__).resolve().parents[1] / "data" / "benchmark-agent-review.json"
     )
+    recommendations_enabled: bool = False
+    recommendation_max_results: int = Field(default=10, ge=1, le=50)
+    recommendation_max_products: int = Field(default=2000, ge=1, le=20000)
+    recommendation_diversity: float = Field(default=0.7, ge=0, le=1)
+    model_registry_path: Path = Path(__file__).resolve().parents[1] / "data" / "model_registry.json"
     shopify_enabled: bool = False
     shopify_client_id: str | None = None
     shopify_client_secret: SecretStr | None = None
@@ -172,6 +176,13 @@ class Settings(BaseSettings):
     shopify_max_syncs: int = Field(default=100, ge=1, le=1000)
     shopify_refresh_margin_seconds: int = Field(default=60, ge=0, le=300)
     shopify_query_path: Path = Path(__file__).resolve().parents[1] / "data" / "shopify_graphql.json"
+    # Guarded publishing (Phase 6): a separate app with write access, installed on one store only.
+    publishing_enabled: bool = False
+    publisher_shop: str | None = None
+    publisher_client_id: str | None = None
+    publisher_client_secret: SecretStr | None = None
+    publish_preview_seconds: int = Field(default=900, ge=60, le=3600)
+    publish_max_value_chars: int = Field(default=60000, ge=1000, le=500000)
 
     def mfa_key_list(self) -> list[str]:
         """`VC_MFA_ENCRYPTION_KEY` as keys, newest first; the one parser for every caller."""
@@ -186,13 +197,25 @@ class Settings(BaseSettings):
     def validate_configuration(self) -> Settings:
         # An empty value in a dotenv file means "not configured", not an empty secret.
         for name in (
-            "mfa_encryption_key", "ops_token_sha256", "ops_backup_token_sha256", "ops_erasure_token_sha256",
+            "mfa_encryption_key",
+            "ops_token_sha256",
+            "ops_backup_token_sha256",
+            "ops_erasure_token_sha256",
+            "ops_publishing_token_sha256",
             "smtp_password",
+            "publisher_client_secret",
         ):
             value = getattr(self, name)
             if value is not None and not value.get_secret_value():
                 setattr(self, name, None)
-        for name in ("public_base_url", "smtp_host", "smtp_username", "smtp_sender"):
+        for name in (
+            "public_base_url",
+            "smtp_host",
+            "smtp_username",
+            "smtp_sender",
+            "publisher_shop",
+            "publisher_client_id",
+        ):
             if getattr(self, name) == "":
                 setattr(self, name, None)
         if self.password_scrypt_n & (self.password_scrypt_n - 1):
@@ -230,6 +253,15 @@ class Settings(BaseSettings):
             from cryptography.fernet import Fernet
 
             Fernet((self.shopify_encryption_key or SecretStr("")).get_secret_value().encode())
+        if self.publisher_shop is not None and not re.fullmatch(
+            r"[a-z0-9][a-z0-9-]*\.myshopify\.com", self.publisher_shop
+        ):
+            raise ValueError("Publishing store must be one exact myshopify.com domain")
+        if self.publishing_enabled:
+            if not all((self.publisher_shop, self.publisher_client_id, self.publisher_client_secret)):
+                raise ValueError("Enabled publishing requires the store and the publisher app's credentials")
+            if not re.fullmatch(r"20[0-9]{2}-(01|04|07|10)", self.shopify_api_version):
+                raise ValueError("Shopify API version must be a pinned stable quarter")
         if self.embedding_enabled:
             fields = (
                 self.embedding_model,
@@ -274,12 +306,19 @@ class Settings(BaseSettings):
             # A comma-separated list (newest first) during a key rotation; each must be valid.
             for key in self.mfa_key_list():
                 Fernet(key.encode())
-        digests = [self.ops_token_sha256, self.ops_backup_token_sha256, self.ops_erasure_token_sha256]
+        digests = [
+            self.ops_token_sha256,
+            self.ops_backup_token_sha256,
+            self.ops_erasure_token_sha256,
+            self.ops_publishing_token_sha256,
+        ]
         token_digests = [value.get_secret_value() for value in digests if value is not None]
         if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in token_digests):
             raise ValueError("Operations tokens must be configured as lowercase SHA-256 hex digests")
         if len(set(token_digests)) != len(token_digests):
             raise ValueError("Each operations purpose needs its own token")
+        if self.publishing_enabled and self.worker_lease_seconds < 2 * self.shopify_operation_timeout_seconds:
+            raise ValueError("The worker lease must be at least twice one publishing attempt's store budget")
         if self.worker_tenant_batch < self.max_active_sessions:
             raise ValueError("Worker tenant batch must cover all allowed active sessions")
         return self

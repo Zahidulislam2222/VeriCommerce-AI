@@ -134,6 +134,17 @@ Review security updates and pinned revisions, rotate credentials, verify disk he
 
 Locally tested on 2026-12-10 (`test_mfa_key_rotation_keeps_factors_and_codes_working`); not yet exercised on a deployed server.
 
+## Publishing kill switch
+
+Pausing stops every store write before it is sent; it does not undo writes already made.
+
+1. Pause: `POST /api/ops/publishing` with `{"paused": true}` and `Authorization: Bearer <publishing token>` (digest in `VC_OPS_PUBLISHING_TOKEN_SHA256`). Confirming new changes is refused; queued changes end as `failed` with "paused before sending; nothing was sent".
+2. Check: `GET /api/ops/status` shows `publishing.paused`.
+3. Resume with `{"paused": false}`. Refused changes are not resent automatically; approvers review them again.
+4. To stop publishing entirely, set `VC_PUBLISHING_ENABLED=false` and restart, or revoke the publisher app's installation on the store.
+
+Policy (proposed 2026-12-11, owner to approve): pause on any `conflict` or `unknown` outcome that is not understood, on a suspected credential exposure, or on request from the store owner.
+
 ## Assistant and database operating boundaries
 
 For an incorrect or unsupported quotation, inspect its source revision, use content review for consistency and correct/retire evidence through authorized forms. Restart clears local question context; it does not erase source revisions, server records or backups. Stop waiting releases the client read wait only. If identity or workspace changes, private context must clear before recovery; never replay an ambiguous mutation as a search retry. Ordinary navigation, public workflow documentation and operator contact remain fallback paths. No guaranteed live staff response or separate administrator assistant is offered.

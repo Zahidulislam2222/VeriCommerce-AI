@@ -67,7 +67,18 @@ The connector permits only `read_products`. Single-use expiring OAuth state bind
 
 Normalized parent products retain catalog/media observations. Stable variant child products carry exact SKU and authoritative named Color options; titles/images cannot infer color. Parent-plus-SKU/color selection exposes only eligible child passages to retrieval. Removed/deleted/uninstalled products are tombstoned; their drafts, relations and image approvals become stale while historical identifiers/citations remain. Manual input cannot overwrite the provider namespace or attach a manual child to a provider parent.
 
-Webhooks verify raw-body HMAC and commit durable receipts with their effects before acknowledgment. Duplicate delivery IDs are idempotent and older records cannot resurrect newer deletions. Local disconnect clears tokens; it does not assert remote uninstall/revocation. No Shopify write transport is included.
+Webhooks verify raw-body HMAC and commit durable receipts with their effects before acknowledgment. Duplicate delivery IDs are idempotent and older records cannot resurrect newer deletions. Local disconnect clears tokens; it does not assert remote uninstall/revocation. The read connector has no write transport: its client refuses any query containing a mutation.
+
+### Guarded publishing (Phase 6, implemented 2026-12-11; real-store run pending)
+
+Store writes live in a separate module (`publishing.py`, `publisher_client.py`) with its own app credential (`write_products`, client-credentials grant, token in memory only), its own query file, and an allowlist of exactly one development store. The read connector and the assistant have no path to it.
+
+1. **Review**: an approver previews an approved, current draft. The server reads the live description outside any transaction and stores a `publications` row (`preview`) whose `binding` hashes tenant, approver, draft id, draft text, evidence fingerprint, product, field, live value, new value and expiry.
+2. **Confirm**: the same approver submits that binding before expiry. The draft must still be approved with unchanged text and evidence and the kill switch must be off. The publication becomes `queued` and its job is inserted in the same transaction (transactional outbox). A partial unique index allows one in-flight change per product.
+3. **Send**: the worker claims the job, re-checks the kill switch and allowlist, marks `sending`, then (with no transaction open) reads the live value, writes once and reads back. Comparison uses visible text, because Shopify may reformat stored HTML.
+4. **Reverse**: allowed only from `succeeded`; writes the earlier value only if the live value still equals what was written.
+
+Crash windows: after commit before send, the job is retried and the read-first rule prevents a second logical write; after send before acknowledgement, the retry finds the new value and records success; with an unknown outcome on the last attempt the status is `unknown` and a person reconciles. Shopify provides no compare-and-swap for `productUpdate`, so a merchant edit between the read and the write cannot be prevented, only detected on read-back. Deferred in Phase 6: alt text, FAQ metafields and structured data writes; multi-step workflow checkpoints beyond the single publication job.
 
 ## Durable jobs and failure boundaries
 

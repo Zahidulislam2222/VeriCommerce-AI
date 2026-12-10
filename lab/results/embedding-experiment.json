@@ -1,0 +1,78 @@
+{
+  "experiment": "embedding-hard-negatives",
+  "base": {
+    "repository": "BAAI/bge-small-en-v1.5",
+    "revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+    "licence": "mit"
+  },
+  "seed": 20261211,
+  "epochs": 1,
+  "train_triplets": 640,
+  "train_seconds": 73.9,
+  "environment": {
+    "python": "3.12.3",
+    "machine": "x86_64",
+    "cpu_threads": 4,
+    "torch": "2.15.0+cpu",
+    "cuda": false
+  },
+  "evaluation_split": "retrieval-test (held-out families)",
+  "base_metrics": {
+    "queries": 96,
+    "corpus": 48,
+    "recall_at_1": 0.9688,
+    "recall_at_5": 1.0,
+    "mrr_at_10": 0.9844
+  },
+  "candidate_metrics": {
+    "queries": 96,
+    "corpus": 48,
+    "recall_at_1": 1.0,
+    "recall_at_5": 1.0,
+    "mrr_at_10": 1.0
+  },
+  "artifact": "lab/artifacts/embedding-candidate",
+  "artifact_files": [
+    {
+      "path": "1_Pooling/config.json",
+      "sha256": "1abc669193fef51cb822e0449ab0094bc3d2dec748248ab9be3337c05b63129a"
+    },
+    {
+      "path": "2_Normalize/config.json",
+      "sha256": "cdb09dfca347a56aa2d691744e38d5ad3c7cbc2834e7181272b9a15328b82524"
+    },
+    {
+      "path": "README.md",
+      "sha256": "92c597b444e522437b1771d7d6d66502f263a1b10f42e2e1501c5da088d250ff"
+    },
+    {
+      "path": "config.json",
+      "sha256": "5225183e315e6812638f2b6050cde3fe6e10798fab9739306e99c0a8fec79bb9"
+    },
+    {
+      "path": "config_sentence_transformers.json",
+      "sha256": "6de276083ef5e1c51cb811b148d01afb3e9b0f254243e7e899b41ea633449d6f"
+    },
+    {
+      "path": "model.safetensors",
+      "sha256": "4dd6ae6e12dba85dfc04b1480ebe623de733ccc99cd159488f5d916fbc9f222a"
+    },
+    {
+      "path": "modules.json",
+      "sha256": "3d02572a0455b832de67fb8e63a54981bc7e8b46e337c95e917bd8122a533bfd"
+    },
+    {
+      "path": "sentence_bert_config.json",
+      "sha256": "3084164002c0bca01b0259c5327123803fce32e660a57feb93184ffead186fc8"
+    },
+    {
+      "path": "tokenizer.json",
+      "sha256": "de2a1b8d1aee816739bc3ca0125a473a080bf05311c640f63bc22099527b1c6b"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "sha256": "649e41f8cf1cb1b67acc193795ccaef07bcaa3c4e0fc7d286ba8255fab79cffa"
+    }
+  ],
+  "promotion": "unpromoted"
+}
