@@ -451,7 +451,8 @@ def install(app: FastAPI, settings: Settings) -> None:
         identity = accounts.require_owner(request)
         accounts.require_recent_mfa(identity, settings)
         if settings.account_email_required and not settings.smtp_enabled:
-            # Only a confirmed address accepts an invitation, and nobody can confirm without email.
+            # Only a confirmed address accepts an invitation. Without email no new address can be
+            # confirmed, so refuse rather than record invitations most invitees could never accept.
             raise HTTPException(409, "Invitations need email delivery to be configured on this deployment")
         tenant = identity["active_tenant_id"]
         with transaction(settings) as db:

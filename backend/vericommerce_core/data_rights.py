@@ -41,7 +41,8 @@ def export_columns(db: Connection, table: str) -> sql.Composable:
     # the visible ones. A difference would silently shorten the export, so refuse instead.
     total = db.execute(
         "SELECT count(*) AS n FROM pg_attribute "
-        "WHERE attrelid=to_regclass(%s) AND attnum>0 AND NOT attisdropped",
+        "WHERE attrelid=to_regclass(quote_ident(current_schema())||'.'||quote_ident(%s)) "
+        "AND attnum>0 AND NOT attisdropped",
         (table,),
     ).fetchone()
     if total is None or total["n"] != len(columns):
@@ -57,6 +58,8 @@ def export_columns(db: Connection, table: str) -> sql.Composable:
             selected.append(size.format(sql.Identifier(name), sql.Identifier(name + "_bytes")))
         else:
             selected.append(sql.Identifier(name))
+    if not selected:
+        raise RuntimeError(f"No exportable columns for {table}")
     return sql.SQL(",").join(selected)
 
 

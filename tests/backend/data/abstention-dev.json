@@ -2,8 +2,7 @@
   "purpose": "Development questions written against backend/data/demo.json to tune and guard answer/abstain behaviour. Not held out: never report these as a held-out result.",
   "created": "2026-12-10",
   "known_misses": {
-    "Can I use the lamp outdoors in the rain?": "Supported by 'indoor, dry-location use only' but shares one term and is below the semantic threshold; abstains.",
-    "Does the Forma One support wireless charging?": "Unsupported, but 'support'/'wireless' cover two of three terms in the Bluetooth passage; answers."
+    "Does the Forma One support wireless charging?": "Unsupported, but 'support' and 'wireless' (with the policy synonym bluetooth) cover two of three terms in the Bluetooth passage, so it answers. Word coverage cannot separate it; recorded as a precision miss (2026-12-10)."
   },
   "supported": [
     "How many hours of playback does the Forma One battery give?",
@@ -25,6 +24,8 @@
     "How much does the Forma One weigh?",
     "Which products are certified organic?",
     "What waterproof certification does it have?",
-    "Can it ship to Dhaka tomorrow?"
-  ]
+    "Can it ship to Dhaka tomorrow?",
+    "What is the playback latency for gaming on the Forma One?"
+  ],
+  "note": "Rule: coverage of at least half the searchable content terms (with policy synonyms). Measured 2026-12-10: 10/10 supported answered, 9/10 unsupported declined."
 }

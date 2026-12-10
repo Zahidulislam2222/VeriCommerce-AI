@@ -61,9 +61,10 @@ def totp_step(secret: bytes, code: str, settings: Settings, now: float | None = 
 
 def mfa_keys(settings: Settings) -> list[str]:
     """Configured keys, newest first: `VC_MFA_ENCRYPTION_KEY=new,old` during a rotation."""
-    if settings.mfa_encryption_key is None:
+    keys = settings.mfa_key_list()
+    if not keys:
         raise HTTPException(503, "Second-factor protection is not configured on this deployment")
-    return [key.strip() for key in settings.mfa_encryption_key.get_secret_value().split(",") if key.strip()]
+    return keys
 
 
 def fernet(settings: Settings) -> MultiFernet:

@@ -384,3 +384,36 @@ test('contract cancelling an invitation carries the selected workspace scope', a
   await expect(members.getByText('invitee@example.test')).toHaveCount(0);
   expect(scopes).toEqual(['tenant-a']);
 });
+
+test('contract a mistyped activation code keeps the pending enrolment', async ({ page }) => {
+  await mock(page);
+  let attempts = 0;
+  await page.route('**/api/auth/mfa/enroll', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/test' }) }));
+  await page.route('**/api/auth/mfa/activate', (route) => { attempts++; return attempts === 1
+    ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ detail: 'That code did not match; check the time on your device and retry' }) })
+    : route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...account(), recovery_codes: Array.from({ length: 10 }, (_, i) => `abcd${i + 2}-efgh${i + 2}`) }) }); });
+  await open(page, 'account');
+  const security = page.locator('section', { has: page.getByRole('heading', { name: 'Sign-in security' }) });
+  await security.getByLabel('Current password').first().fill('not-a-real-password');
+  await security.getByRole('button', { name: 'Turn on two-step verification' }).click();
+  await security.getByLabel('6-digit code').fill('000000');
+  await security.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(page.getByText('That code did not match')).toBeVisible();
+  await expect(security.getByText('JBSW Y3DP EHPK 3PXP')).toBeVisible();
+  await security.getByLabel('6-digit code').fill('123456');
+  await security.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10);
+});
+
+test('contract new recovery codes replace lost ones after a current code', async ({ page }) => {
+  await mock(page);
+  const fresh = Array.from({ length: 10 }, (_, i) => `mnpq${i + 2}-rstu${i + 2}`);
+  await page.route('**/api/auth/me', (route) => route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify({ ...account(), mfa: { enabled: true, recent: true } }) }));
+  await page.route('**/api/auth/mfa/recovery-codes', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ recovery_codes: fresh }) }));
+  await open(page, 'account');
+  const security = page.locator('section', { has: page.getByRole('heading', { name: 'Sign-in security' }) });
+  await security.getByText('New recovery codes').first().click();
+  await security.getByLabel('Six-digit code or a recovery code').first().fill('123456');
+  await security.getByRole('button', { name: 'New recovery codes' }).click();
+  await expect(page.getByRole('list', { name: 'Recovery codes' })).toContainText(fresh[0]);
+});

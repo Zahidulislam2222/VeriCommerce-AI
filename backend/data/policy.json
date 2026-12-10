@@ -20,6 +20,14 @@
     "volume": ["contents","ml"],
     "charging": ["power","usb"],
     "outdoor": ["indoor","location"],
+    "outdoors": ["indoor","location"],
+    "rain": ["dry","indoor"],
+    "tall": ["height","high","dimensions"],
+    "height": ["high","dimensions"],
+    "wide": ["width","diameter","dimensions"],
+    "width": ["diameter","dimensions"],
+    "hold": ["contents","volume","ml"],
+    "liquid": ["contents","ml"],
     "instructions": ["use","patch","power"]
   }
 }

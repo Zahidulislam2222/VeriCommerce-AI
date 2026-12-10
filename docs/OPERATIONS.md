@@ -129,7 +129,8 @@ Review security updates and pinned revisions, rotate credentials, verify disk he
 
 1. Generate a new Fernet key and set `VC_MFA_ENCRYPTION_KEY=<new>,<old>` (newest first); restart the API. New secrets and codes use the new key; existing ones still verify under the old key.
 2. Each successful authenticator sign-in re-seals that account's secret under the new key. Ask users to choose **New recovery codes** so their codes move to the new key too.
-3. Remove the old key only after re-sealing is complete. An account whose secret is still under the old key afterwards cannot complete two-step sign-in and needs an operator-assisted reset. Count how many remain first (decrypt-test each `account_mfa.encrypted_secret` against the new key alone, offline), and record the decision.
+3. Recovery codes issued before step 1 stop working when the old key is removed; their digests cannot be counted or migrated. Tell two-step users beforehand to choose **New recovery codes**.
+4. Remove the old key only after re-sealing is complete. An account whose secret is still under the old key afterwards cannot complete two-step sign-in and needs an operator-assisted reset. Count how many remain first (decrypt-test each `account_mfa.encrypted_secret` against the new key alone, offline), and record the decision.
 
 Locally tested on 2026-12-10 (`test_mfa_key_rotation_keeps_factors_and_codes_working`); not yet exercised on a deployed server.
 
