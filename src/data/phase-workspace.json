@@ -443,6 +443,9 @@
       "reversed": "Restored",
       "reversal_conflict": "Restore stopped: store changed",
       "reversal_failed": "Restore not completed"
-    }
+    },
+    "richWarning": "The current description contains images, links or embedded content. Publishing replaces the whole description, so they will be removed.",
+    "markup": "Show the exact stored markup (current, then new)",
+    "variantNote": "Publish from a parent product's draft: variant text would replace the description every variant shares."
   }
 }

@@ -135,7 +135,10 @@ def install(app: FastAPI, settings: Settings) -> None:
         with transaction(settings) as db:
             token = protection.issue_email_token(db, account_id, "verify", settings)
         protection.send_email(
-            settings, email, "verify", link=protection.link(settings, "verify", token),
+            settings,
+            email,
+            "verify",
+            link=protection.link(settings, "verify", token),
             minutes=str(settings.email_token_ttl_minutes),
         )
 
@@ -145,7 +148,10 @@ def install(app: FastAPI, settings: Settings) -> None:
         with transaction(settings) as db:
             token = protection.issue_email_token(db, account_id, "reset", settings)
         protection.send_email(
-            settings, email, template, link=protection.link(settings, "reset", token),
+            settings,
+            email,
+            template,
+            link=protection.link(settings, "reset", token),
             minutes=str(settings.password_reset_ttl_minutes),
         )
 

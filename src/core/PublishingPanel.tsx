@@ -20,6 +20,11 @@ function visible(html: string): string {
   return (document.body.textContent ?? '').replace(/\s+\n/g, '\n').trim();
 }
 
+/** Count of non-text content (images, links, embeds, tables) that replacing the description would remove. */
+function richContent(html: string): number {
+  return new DOMParser().parseFromString(html, 'text/html').body.querySelectorAll('img,a,iframe,video,audio,table,svg,object,embed').length;
+}
+
 function useCountdown(until: string | null): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -72,6 +77,8 @@ export default function PublishingPanel({ drafts, account, busy, run, refresh }:
       {!canApprove && <p>{text.approverOnly}</p>}
       {preview && <div className="phase-stack" aria-live="polite">
         <div className="phase-diff"><article><h3>{text.before}</h3><pre>{visible(preview.publication.before_value) || text.empty}</pre></article><article><h3>{text.after}</h3><pre>{visible(preview.publication.target_value)}</pre></article></div>
+        {richContent(preview.publication.before_value) > 0 && <p role="alert">{text.richWarning}</p>}
+        <details><summary>{text.markup}</summary><pre className="phase-markup">{preview.publication.before_value}</pre><pre className="phase-markup">{preview.publication.target_value}</pre></details>
         {preview.unchanged && <p>{text.unchanged}</p>}
         <h3>{text.sources}</h3><ul>{preview.citations.map((item) => <li key={item.passage_id}>{item.source_name} · {item.source_version} · {item.page}</li>)}</ul>
         <p role="timer" aria-live="off">{remaining > 0 ? `${text.expiresIn} ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}` : text.expired}</p>

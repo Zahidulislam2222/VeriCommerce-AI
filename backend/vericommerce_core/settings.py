@@ -312,6 +312,8 @@ class Settings(BaseSettings):
             raise ValueError("Operations tokens must be configured as lowercase SHA-256 hex digests")
         if len(set(token_digests)) != len(token_digests):
             raise ValueError("Each operations purpose needs its own token")
+        if self.publishing_enabled and self.worker_lease_seconds < 2 * self.shopify_operation_timeout_seconds:
+            raise ValueError("The worker lease must be at least twice one publishing attempt's store budget")
         if self.worker_tenant_batch < self.max_active_sessions:
             raise ValueError("Worker tenant batch must cover all allowed active sessions")
         return self

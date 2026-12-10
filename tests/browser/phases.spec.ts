@@ -442,7 +442,7 @@ test('contract publishing shows the exact change, confirms its binding and repor
   let publications: unknown[] = [];
   let imported = false;
   const confirms: unknown[] = [];
-  const base = { id: 'publication-1', draft_id: draft.id, product_id: 'shopify_777', shop: 'fixture-store.myshopify.com', remote_id: 'gid://shopify/Product/777', field: 'description', before_value: '<p>Old <b>store</b> text</p>', target_value: '<p>Fixture lamp<br>Verified description</p>', error: null, expires_at: new Date(Date.now() + 600000).toISOString(), created_at: '2026-12-11T00:00:00Z', confirmed_at: null, completed_at: null, reversed_at: null };
+  const base = { id: 'publication-1', draft_id: draft.id, product_id: 'shopify_777', shop: 'fixture-store.myshopify.com', remote_id: 'gid://shopify/Product/777', field: 'description', before_value: '<p>Old <b>store</b> text <a href="https://example.test/care">care guide</a></p>', target_value: '<p>Fixture lamp<br>Verified description</p>', error: null, expires_at: new Date(Date.now() + 600000).toISOString(), created_at: '2026-12-11T00:00:00Z', confirmed_at: null, completed_at: null, reversed_at: null };
   await page.route('**/api/drafts', (route) => route.fulfill({ contentType: 'application/json', headers: workspace(route), body: JSON.stringify({ drafts: [draft] }) }));
   await page.route('**/api/publishing', (route) => route.fulfill({ contentType: 'application/json', headers: workspace(route), body: JSON.stringify({ enabled: true, paused: false, store: 'fixture-store.myshopify.com', preview_seconds: 900, target: imported ? { shop: 'fixture-store.myshopify.com', imported_at: '2026-12-11T00:00:00Z', products: 1 } : null, publications }) }));
   await page.route('**/api/publishing/import', (route) => { imported = true; return route.fulfill({ contentType: 'application/json', headers: workspace(route), body: JSON.stringify({ store: 'fixture-store.myshopify.com', products: 1 }) }); });
@@ -454,7 +454,9 @@ test('contract publishing shows the exact change, confirms its binding and repor
   await page.getByLabel('Approved draft').selectOption(draft.id);
   await page.getByRole('button', { name: 'Review the change' }).click();
   await expect(page.getByRole('heading', { name: 'Current store description' })).toBeVisible();
-  await expect(page.locator('.phase-diff pre').first()).toHaveText('Old store text');
+  await expect(page.locator('.phase-diff pre').first()).toHaveText('Old store text care guide');
+  await expect(page.getByRole('alert').filter({ hasText: 'images, links or embedded content' })).toBeVisible();
+  await expect(page.locator('.phase-diff a')).toHaveCount(0);
   await expect(page.locator('.phase-diff b')).toHaveCount(0);
   await expect(page.getByText('Lamp manual · v2 · 3')).toBeVisible();
   await expect(page.getByRole('timer')).toContainText('Confirm within');

@@ -32,7 +32,11 @@ class PublisherQueries(BaseModel):
 
 
 class PublishRejected(ValueError):
-    """The store refused the change (validation errors); retrying cannot help."""
+    """The product cannot be published (for example it no longer exists); retrying cannot help."""
+
+
+class ChangeRefused(PublishRejected):
+    """The store validated and refused the write, so it was not applied."""
 
 
 class WriteOutcomeUnknown(RuntimeError):
@@ -75,9 +79,16 @@ class Publisher:
         ):
             raise ValueError("Publisher write must be the single productUpdate mutation")
 
+        # One client per attempt: token, read, write and read-back share one total time budget,
+        # which the settings validator keeps inside the worker's job lease.
+        self._client = ShopifyClient(settings, transport)
+
     def client(self) -> ShopifyClient:
-        # A fresh client per call gives each call its own total time budget.
-        return ShopifyClient(self.settings, self.transport)
+        return self._client
+
+    def forget_token(self) -> None:
+        with _token_lock:
+            _tokens.pop(self.shop, None)
 
     def token(self) -> str:
         with _token_lock:
@@ -104,13 +115,18 @@ class Publisher:
             return token
 
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        result = self.client().request(
-            self.shop,
-            GRAPHQL_PATH.format(version=self.settings.shopify_api_version),
-            {"query": query, "variables": variables},
-            self.token(),
-            versioned=True,
-        )
+        try:
+            result = self.client().request(
+                self.shop,
+                GRAPHQL_PATH.format(version=self.settings.shopify_api_version),
+                {"query": query, "variables": variables},
+                self.token(),
+                versioned=True,
+            )
+        except HTTPException as exc:
+            if exc.status_code == 409:
+                self.forget_token()  # rotated secret or reinstalled app: fetch a fresh token next time
+            raise
         if not isinstance(result.get("data"), dict):
             raise HTTPException(502, "Shopify returned no data")
         return dict(result["data"])
@@ -138,7 +154,7 @@ class Publisher:
         errors = payload.get("userErrors")
         if isinstance(errors, list) and errors:
             messages = "; ".join(str(e.get("message", ""))[:200] for e in errors if isinstance(e, dict))
-            raise PublishRejected("The store refused the change: " + (messages or "validation error"))
+            raise ChangeRefused("The store refused the change: " + (messages or "validation error"))
 
     def catalog(self) -> list[dict[str, Any]]:
         """Read every product page with the publisher token, using the connector's read-only query."""

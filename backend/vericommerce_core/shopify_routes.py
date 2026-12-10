@@ -40,6 +40,14 @@ def install(app: FastAPI, settings: Settings) -> None:
         if not settings.shopify_enabled:
             raise HTTPException(503, "Shopify is not configured; app/store credentials are required")
 
+    def not_publishing(tenant: str) -> None:
+        """A workspace bound to the publishing store never mixes in a read-only store's catalog."""
+        with transaction(settings, tenant) as db:
+            if db.execute("SELECT 1 FROM publishing_targets WHERE tenant_id=%s", (tenant,)).fetchone():
+                raise HTTPException(
+                    409, "This workspace publishes to a development store; use another workspace for this"
+                )
+
     def client() -> ShopifyClient:
         return ShopifyClient(settings, getattr(app.state, "shopify_transport", None))
 
@@ -79,6 +87,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     def connect(body: ConnectInput, request: Request, response: Response) -> dict[str, str]:
         identity = accounts.require_owner(request)
         accounts.require_recent_mfa(identity, settings)
+        not_publishing(str(identity["active_tenant_id"]))
         enabled()
         state = secrets.token_urlsafe(32)
         browser = secrets.token_urlsafe(32)
@@ -263,6 +272,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     def sync(_: EmptyBody, request: Request) -> dict[str, Any]:
         identity = accounts.require_owner(request)
         accounts.require_recent_mfa(identity, settings)
+        not_publishing(str(identity["active_tenant_id"]))
         enabled()
         tenant = identity["active_tenant_id"]
         key = idempotency.requested_key(request)
@@ -356,6 +366,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     def disconnect(_: EmptyBody, request: Request) -> dict[str, str]:
         identity = accounts.require_owner(request)
         accounts.require_recent_mfa(identity, settings)
+        not_publishing(str(identity["active_tenant_id"]))
         tenant = identity["active_tenant_id"]
         with transaction(settings, tenant) as db:
             accounts.lock_owner(db, identity)
@@ -373,6 +384,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     def delete_data(request: Request) -> dict[str, str]:
         identity = accounts.require_owner(request)
         accounts.require_recent_mfa(identity, settings)
+        not_publishing(str(identity["active_tenant_id"]))
         tenant = identity["active_tenant_id"]
         with transaction(settings, tenant) as db:
             accounts.lock_owner(db, identity)

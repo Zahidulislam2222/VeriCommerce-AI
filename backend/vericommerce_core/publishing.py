@@ -32,7 +32,14 @@ from .jobs import enqueue
 from .models import EmptyBody
 from .observability import log
 from .operations import publishing_paused
-from .publisher_client import Publisher, PublishRejected, WriteOutcomeUnknown, comparable, description_html
+from .publisher_client import (
+    ChangeRefused,
+    Publisher,
+    PublishRejected,
+    WriteOutcomeUnknown,
+    comparable,
+    description_html,
+)
 from .repository import audit, draft_by_id, ensure_current_draft
 from .security import authorized_transaction
 from .settings import Settings
@@ -123,16 +130,36 @@ def target(db: Connection, tenant_id: str, settings: Settings) -> dict[str, Any]
 
 
 def remote_product(db: Connection, tenant_id: str, product_id: str) -> tuple[str, str]:
+    """A parent product imported from the bound store (the read connector is barred on bound workspaces)."""
     row = db.execute(
         "SELECT fields FROM products WHERE tenant_id=%s AND id=%s", (tenant_id, product_id)
     ).fetchone()
     if row is None:
         raise HTTPException(404, "Product not found")
-    parent = row["fields"].get("parent_product_id") or product_id
-    match = PRODUCT_ID.fullmatch(str(parent))
+    if row["fields"].get("parent_product_id"):
+        raise HTTPException(
+            409, "Variant text would replace the description every variant shares; publish the parent's draft"
+        )
+    match = PRODUCT_ID.fullmatch(product_id)
     if match is None:
         raise HTTPException(409, "Only products imported from the publishing store can be published")
-    return str(parent), "gid://shopify/Product/" + match.group(1)
+    imported = db.execute(
+        "SELECT 1 FROM shopify_records WHERE tenant_id=%s AND product_id=%s", (tenant_id, match.group(1))
+    ).fetchone()
+    if imported is None:
+        raise HTTPException(409, "This product was not imported from the publishing store")
+    return product_id, "gid://shopify/Product/" + match.group(1)
+
+
+def require_second_factor(request: Request) -> None:
+    """Publishing always needs a recently confirmed second factor, whatever the global setting."""
+    from .account_repository import require_recent_mfa
+
+    settings: Settings = request.app.state.settings
+    identity = account_identity(request)
+    if identity is None:
+        raise HTTPException(401, "Account login required")
+    require_recent_mfa(identity, settings.model_copy(update={"mfa_required_privileged": True}))
 
 
 @router.get("")
@@ -204,6 +231,7 @@ def import_catalog(_: EmptyBody, request: Request) -> dict[str, Any]:
 def preview(body: PreviewInput, request: Request) -> dict[str, Any]:
     settings: Settings = request.app.state.settings
     enabled(settings)
+    require_second_factor(request)
     tenant_id = tenant_of(request)
     with authorized_transaction(request, tenant_id, "approve") as db:
         actor = require_account(request, tenant_id)
@@ -218,7 +246,10 @@ def preview(body: PreviewInput, request: Request) -> dict[str, Any]:
     target_value = description_html(draft["text"])
     if len(target_value) > settings.publish_max_value_chars:
         raise HTTPException(422, "The draft exceeds the configured description size")
-    live = publisher(settings, request).read(remote_id)
+    try:
+        live = publisher(settings, request).read(remote_id)
+    except PublishRejected as exc:
+        raise HTTPException(409, str(exc)) from None
     with authorized_transaction(request, tenant_id, "approve") as db:
         if require_account(request, tenant_id) != actor:
             raise HTTPException(403, "The signed-in approver changed during the preview")
@@ -286,6 +317,7 @@ def locked_publication(db: Connection, tenant_id: str, publication_id: UUID) -> 
 def confirm(publication_id: UUID, body: ConfirmInput, request: Request) -> dict[str, Any]:
     settings: Settings = request.app.state.settings
     enabled(settings)
+    require_second_factor(request)
     tenant_id = tenant_of(request)
     key = idempotency.requested_key(request)
     route = "publishing.confirm"
@@ -358,6 +390,7 @@ def cancel(publication_id: UUID, _: EmptyBody, request: Request) -> dict[str, An
 def reverse(publication_id: UUID, _: EmptyBody, request: Request) -> dict[str, Any]:
     settings: Settings = request.app.state.settings
     enabled(settings)
+    require_second_factor(request)
     tenant_id = tenant_of(request)
     key = idempotency.requested_key(request)
     route = "publishing.reverse"
@@ -368,7 +401,7 @@ def reverse(publication_id: UUID, _: EmptyBody, request: Request) -> dict[str, A
         if stored is not None:
             return stored
         row = locked_publication(db, tenant_id, publication_id)
-        if row["status"] != "succeeded":
+        if row["status"] not in {"succeeded", "reversal_failed", "reversal_conflict"}:
             raise HTTPException(409, "Only a completed publication can be reversed")
         if publishing_paused(db):
             raise HTTPException(409, "Publishing is paused by the operator; nothing was sent")
@@ -389,36 +422,48 @@ def reverse(publication_id: UUID, _: EmptyBody, request: Request) -> dict[str, A
 # ---- Worker side -----------------------------------------------------------------------------
 
 STARTING = {"publish": ("queued", "sending"), "reverse": ("reverse_queued", "reversing")}
-FAILED = {"publish": "failed", "reverse": "reversal_failed"}
+DONE = {"publish": "succeeded", "reverse": "reversed"}
+CONFLICT = {"publish": "conflict", "reverse": "reversal_conflict"}
+UNKNOWN = {"publish": "unknown", "reverse": "reversal_failed"}
+UNKNOWN_MESSAGE = "Outcome unknown: a change may have reached the store. Check the store before trying again."
 
 
 def finish(
     settings: Settings,
     tenant_id: str,
-    publication_id: str,
+    job: dict[str, Any],
+    attempt: int,
     working: str,
     status: str,
     written: str | None,
     error: str | None,
 ) -> dict[str, Any]:
+    """Record an outcome only while this worker still owns the job claim and the row is in `working`."""
+    publication_id = str(job["payload"]["publication_id"])
+    publish = job["kind"] == "publish"
     with transaction(settings, tenant_id) as db:
-        changed = db.execute(
-            "UPDATE publications SET status=%s,written_value=coalesce(%s,written_value),error=%s,"
-            "completed_at=CASE WHEN %s IN ('succeeded','conflict','failed','unknown') "
-            "THEN now() ELSE completed_at END,"
-            "reversed_at=CASE WHEN %s='reversed' THEN now() ELSE reversed_at END "
-            "WHERE tenant_id=%s AND id=%s AND status=%s RETURNING id",
-            (status, written, error, status, status, tenant_id, publication_id, working),
+        owned = db.execute(
+            "SELECT 1 FROM jobs WHERE tenant_id=%s AND id=%s AND status='running' AND attempts=%s FOR UPDATE",
+            (tenant_id, job["id"], attempt),
         ).fetchone()
-        if changed:
-            audit(db, tenant_id, "publication." + status, publication_id, settings)
+        changed = None
+        if owned:
+            changed = db.execute(
+                "UPDATE publications SET status=%s,written_value=coalesce(%s,written_value),error=%s,"
+                "completed_at=CASE WHEN %s THEN now() ELSE completed_at END,"
+                "reversed_at=CASE WHEN %s='reversed' THEN now() ELSE reversed_at END "
+                "WHERE tenant_id=%s AND id=%s AND status=%s RETURNING id",
+                (status, written, error, publish, status, tenant_id, publication_id, working),
+            ).fetchone()
+            if changed:
+                audit(db, tenant_id, "publication." + status, publication_id, settings)
     log(
         logging.INFO if status in {"succeeded", "reversed"} else logging.WARNING,
         "publication." + status,
         publication_id=publication_id,
         fenced=changed is None,
     )
-    return {"publication_id": publication_id, "status": status}
+    return {"publication_id": publication_id, "status": status if changed else "fenced"}
 
 
 def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: int) -> dict[str, Any]:
@@ -437,27 +482,26 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
         if row is None or row["status"] not in (queued, working) or str(row["job_id"]) != str(job["id"]):
             return {"publication_id": publication_id, "status": row["status"] if row else "missing"}
         publication = dict(row)
+        # An earlier attempt reached `working`, so it may already have written to the store.
+        earlier_attempt = publication["status"] == working
         refusal = None
         if not settings.publishing_enabled or publication["shop"] != settings.publisher_shop:
-            refusal = "Publishing to this store is not enabled; nothing was sent"
+            refusal = "Publishing to this store is not enabled"
         elif publishing_paused(db):
-            refusal = "Publishing was paused by the operator before sending; nothing was sent"
-        if refusal is None:
-            db.execute(
-                "UPDATE publications SET status=%s WHERE tenant_id=%s AND id=%s",
-                (working, tenant_id, publication_id),
-            )
-    if refusal is not None:
-        terminal = FAILED[kind] if kind == "publish" else "succeeded"
-        return finish(
-            settings,
-            tenant_id,
-            publication_id,
-            queued if publication["status"] == queued else working,
-            terminal,
-            None,
-            refusal,
+            refusal = "Publishing was paused by the operator"
+        db.execute(
+            "UPDATE publications SET status=%s WHERE tenant_id=%s AND id=%s",
+            (working, tenant_id, publication_id),
         )
+    if refusal is not None:
+        if earlier_attempt:
+            outcome = UNKNOWN[kind]
+            message = refusal + " during a retry. " + UNKNOWN_MESSAGE
+        elif kind == "publish":
+            outcome, message = "failed", refusal + " before sending; nothing was sent."
+        else:
+            outcome, message = "succeeded", refusal + " before restoring; the published text remains."
+        return finish(settings, tenant_id, job, attempt, working, outcome, None, message)
     if kind == "publish":
         expected, desired = publication["before_value"], publication["target_value"]
     else:
@@ -465,84 +509,106 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
             publication["written_value"] or publication["target_value"],
             publication["before_value"],
         )
+    sent = False  # set before the write call: a write may land even when its response is lost
     try:
         client = publisher(settings)
         live = client.read(publication["remote_id"])
-        if comparable(live) == comparable(desired):
-            # Already applied, for example after a crash between the write and its acknowledgement.
+        if live != expected:
+            if comparable(live) == comparable(desired):
+                # Already applied, for example after a crash between the write and its acknowledgement.
+                return finish(
+                    settings,
+                    tenant_id,
+                    job,
+                    attempt,
+                    working,
+                    DONE[kind],
+                    live if kind == "publish" else None,
+                    None,
+                )
+            # Exact comparison: a markup-only merchant edit (an added image or link) is also a change.
             return finish(
                 settings,
                 tenant_id,
-                publication_id,
+                job,
+                attempt,
                 working,
-                "succeeded" if kind == "publish" else "reversed",
-                live if kind == "publish" else None,
-                None,
-            )
-        if comparable(live) != comparable(expected):
-            status = "conflict" if kind == "publish" else "reversal_conflict"
-            return finish(
-                settings,
-                tenant_id,
-                publication_id,
-                working,
-                status,
+                CONFLICT[kind],
                 None,
                 "The store value changed since review; nothing was written. Reconcile it manually.",
             )
+        sent = True
         client.write(publication["remote_id"], desired)
         after = client.read(publication["remote_id"])
         if comparable(after) != comparable(desired):
-            status = "conflict" if kind == "publish" else "reversal_conflict"
             return finish(
                 settings,
                 tenant_id,
-                publication_id,
+                job,
+                attempt,
                 working,
-                status,
+                CONFLICT[kind],
                 None,
                 "The store value after writing differs from the approved change; check the store.",
             )
         return finish(
-            settings,
-            tenant_id,
-            publication_id,
-            working,
-            "succeeded" if kind == "publish" else "reversed",
-            after if kind == "publish" else None,
-            None,
+            settings, tenant_id, job, attempt, working, DONE[kind], after if kind == "publish" else None, None
         )
     except PublishRejected as exc:
-        return finish(settings, tenant_id, publication_id, working, FAILED[kind], None, str(exc)[:500])
-    except HTTPException as exc:
-        if exc.status_code in {403, 409, 503}:
-            return finish(
-                settings, tenant_id, publication_id, working, FAILED[kind], None, str(exc.detail)[:500]
-            )
-        if attempt >= settings.worker_max_attempts:
+        # The store validated and refused the write (not applied), or the product disappeared.
+        if not isinstance(exc, ChangeRefused) and (sent or earlier_attempt):
             return finish(
                 settings,
                 tenant_id,
-                publication_id,
+                job,
+                attempt,
                 working,
-                "unknown" if kind == "publish" else "reversal_failed",
+                UNKNOWN[kind],
                 None,
-                "Outcome unknown after bounded retries; check the store before trying again.",
+                str(exc)[:300] + ". " + UNKNOWN_MESSAGE,
             )
-        # Retried by the worker (not terminal); the next attempt reads the store before writing.
-        raise WriteOutcomeUnknown("Store call failed: " + str(exc.detail)) from None
-    except Exception:
-        if attempt >= settings.worker_max_attempts:
+        return finish(
+            settings,
+            tenant_id,
+            job,
+            attempt,
+            working,
+            "failed" if kind == "publish" else "succeeded",
+            None,
+            str(exc)[:500],
+        )
+    except (HTTPException, WriteOutcomeUnknown) as exc:
+        detail = str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
+        credentials = isinstance(exc, HTTPException) and exc.status_code in {403, 409}
+        possibly_written = sent or earlier_attempt
+        if credentials and not possibly_written:
             return finish(
                 settings,
                 tenant_id,
-                publication_id,
+                job,
+                attempt,
                 working,
-                "unknown" if kind == "publish" else "reversal_failed",
+                "failed" if kind == "publish" else "succeeded",
                 None,
-                "Outcome unknown after bounded retries; check the store before trying again.",
+                detail[:300] + "; nothing was sent.",
             )
-        raise
+        if attempt >= settings.worker_max_attempts:
+            if possibly_written:
+                return finish(
+                    settings, tenant_id, job, attempt, working, UNKNOWN[kind], None, UNKNOWN_MESSAGE
+                )
+            return finish(
+                settings,
+                tenant_id,
+                job,
+                attempt,
+                working,
+                "failed" if kind == "publish" else "succeeded",
+                None,
+                "The store could not be reached after bounded retries; nothing was sent.",
+            )
+        # Retried (not terminal): the next attempt reads the store before writing.
+        raise WriteOutcomeUnknown("Store call failed: " + detail[:200]) from None
 
 
 def settle_abandoned(db: Connection, tenant_id: str) -> None:
@@ -550,9 +616,9 @@ def settle_abandoned(db: Connection, tenant_id: str) -> None:
     db.execute(
         "UPDATE publications p SET status=CASE p.status WHEN 'sending' THEN 'unknown' "
         "WHEN 'reversing' THEN 'reversal_failed' WHEN 'reverse_queued' THEN 'succeeded' ELSE 'failed' END,"
-        "error='The background job ended without finishing; check the store before trying again.' "
+        "error=CASE WHEN p.status IN ('sending','reversing') THEN %s "
+        "ELSE 'The background job ended before sending; nothing was sent.' END "
         "FROM jobs j WHERE p.tenant_id=%s AND j.tenant_id=p.tenant_id AND j.id=p.job_id "
-        "AND j.status='failed' "
-        "AND p.status IN ('queued','sending','reverse_queued','reversing')",
-        (tenant_id,),
+        "AND j.status='failed' AND p.status IN ('queued','sending','reverse_queued','reversing')",
+        (UNKNOWN_MESSAGE, tenant_id),
     )
