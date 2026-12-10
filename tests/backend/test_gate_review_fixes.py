@@ -56,8 +56,10 @@ def test_approvals_require_a_recent_second_factor(settings: Any) -> None:
 def test_unsafe_production_settings_fail_at_startup(settings: Any) -> None:
     from vericommerce_core.settings import Settings
 
+    # Environment variables (CI sets VC_EMBEDDING_ENABLED) must not decide which check fires first.
     base = {
         "_env_file": None,
+        "embedding_enabled": False,
         "database_url": settings.database_url,
         "allowed_origins": ["https://testserver"],
     }
@@ -273,7 +275,7 @@ def test_unconfirmed_address_never_accepts_an_invitation(settings: Any) -> None:
     strict = settings.model_copy(update={**EMAIL_ON, "account_email_required": True})
     with transaction(settings) as db:
         account = db.execute("SELECT id FROM accounts WHERE email=%s", (address,)).fetchone()
-        assert account is not None
+        expect(account is not None, "invited account exists")
         accounts.accept_invitations(db, str(account["id"]), strict)
         joined = db.execute(
             "SELECT 1 FROM memberships WHERE tenant_id=%s AND account_id=%s", (workspace, account["id"])
