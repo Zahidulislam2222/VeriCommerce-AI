@@ -1,5 +1,11 @@
 name: ${COMPOSE_PROJECT_NAME:?Set core project name}
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:?Set per-container log file size}
+    max-file: ${LOG_MAX_FILES:?Set retained log file count}
 x-app: &app
+  logging: *logging
   image: ${APP_IMAGE:?Set immutable release image}
   user: "10001:10001"
   read_only: true
@@ -12,6 +18,7 @@ x-app: &app
   environment: &app-env
     VC_SETTINGS_FILE: /run/secrets/core.env
     VC_API_VERSION: ${API_VERSION:?Set application API version}
+    VC_RELEASE_ID: ${RELEASE_ID:?Set release identifier}
     VC_ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set allowed origins}
     VC_COOKIE_SECURE: "true"
     VC_EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:?Set embedding mode}
@@ -37,6 +44,7 @@ x-app: &app
 services:
   __POSTGRES_SERVICE__:
     image: ${POSTGRES_IMAGE:?Set pinned PostgreSQL image}
+    logging: *logging
     user: "999:999"
     restart: unless-stopped
     read_only: true
@@ -110,6 +118,7 @@ services:
       api: {condition: service_healthy}
   web:
     image: ${NGINX_IMAGE:?Set pinned nginx image}
+    logging: *logging
     entrypoint: [nginx]
     command: [-g, "daemon off;"]
     user: "101:101"

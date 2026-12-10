@@ -8,11 +8,13 @@ VeriCommerce AI connects product information to the sources that support it. It 
 
 ## Current release
 
-The expanded application is live as `20261018-phase5-02`. Its final source passed
-142 backend/infrastructure, 11 domain and 80 browser checks in hosted CI. The
-preceding expansion passed 46 live browser checks; current store flows were
-verified separately. Remaining
-phase acceptance limits are recorded in the release report.
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
+
+The patched source at `26b955` passed 143 local backend/infrastructure checks with zero failures, errors or skips. Strict PyPI and OSV audits covered all 45 runtime pins with zero known findings or skipped packages; the current npm production advisory audit also reported zero findings. Native installation, exact populated restoration and artifact/persistence checks passed; 46 actual public desktop/mobile browser checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks.
+
+A separate exact-image assessment found OS and inherited-pip advisories; the maintained-base/build-tool remediation and its release results remain unverified. [Readiness](docs/RELEASE-READINESS.md) records the findings, residual risk and publication hold.
+
+The preceding `20261018-phase5-02` baseline passed 142 backend/infrastructure, 11 domain and 80 browser checks in hosted CI. Its earlier 46 live browser checks and separately verified store flows retain their original scope; [release evidence](docs/RELEASE-VERIFICATION.md) records the dated history.
 
 The application combines an editorial React interface with FastAPI, PostgreSQL tenant isolation, durable fenced workers and pinned ONNX CPU retrieval. Dedicated product, company, documentation, accessibility, security and US/EU information pages use self-hosted fonts and media.
 
@@ -42,13 +44,19 @@ The frontend runs independently. Follow [setup](docs/SETUP.md) for PostgreSQL/AP
 
 Read [contributing](CONTRIBUTING.md), [security reporting](SECURITY.md) and [conduct](CODE_OF_CONDUCT.md). Third-party licenses are in [the published notice file](public/THIRD-PARTY-NOTICES.txt).
 
+Read [release readiness](docs/RELEASE-READINESS.md) for the scoped verification states, merchant-production blockers and operational owners.
+
 ## Evidence and future targets
 
-Current release `20261018-phase5-02` has 228 matching deployment artifacts, four healthy constrained services and eight verified HTTPS routes. Types, lint, build, security scans and independent source review passed. A real 1 MiB catalog upload completed through the worker and produced a cited answer; one additional byte was rejected. An encrypted off-server backup restored all 26 current database tables with exact payload hashes and tenant-access checks. Final source passed hosted quality and security; earlier live browser results retain their original release scope. [Release evidence](docs/RELEASE-VERIFICATION.md) records each release and its limits.
+The security refresh upgrades `cryptography` from 46.0.6 to 50.0.2 and adds a fail-closed runtime advisory gate. Fake application Fernet and chunked AES-GCM fixtures passed exact decryption in both version directions, including modified-ciphertext and wrong-key rejection. Native API/worker installation independently matched all 45 runtime pins, and pre/post snapshots reproduced 27 public table payloads/counts, including migration records. Runtime tenant-isolation probes covered 26 application tables; no new runtime rollback was exercised. [Release evidence](docs/RELEASE-VERIFICATION.md) preserves the prior phase3 encrypted snapshot and phase5 restoration rather than relabeling them as new recovery.
 
 The earlier verified public-page release passed 44 live desktop/mobile browser checks, 8 domain checks, type/lint/build/security gates and independent review. Its 84 artifact hashes matched; the existing backend remained unchanged. The release report states recovery scope and limitations.
 
-The [ten-phase roadmap](docs/BUILD-PLAN.md) expands this foundation. A future 99% availability objective and architecture for 1M+ active users are engineering targets, not current uptime or capacity measurements. Assumptions, validation and cost boundaries are in [operations](docs/OPERATIONS.md) and [scalability](docs/SCALABILITY-AND-COST.md).
+The [ten-phase roadmap](docs/BUILD-PLAN.md) expands this foundation. The future design targets **1M+ simultaneously active users** with a **99% rolling-30-day availability SLO**, subject to workload, quotas, paid capacity and staged validation. The current single-host deployment has no measured 500–1,000-user or million-user capacity result. The [capacity plan](docs/SCALABILITY-AND-COST.md) defines request mix, connection/database/queue budgets, viral bursts, regional cells and cost equations; [operations](docs/OPERATIONS.md) defines eligible requests, error budgets, recovery and measurement activation.
+
+For an engineering walkthrough, follow account → import → inspect context → prepare draft → inspect citations → approve → export. Import permitted non-sensitive product material only. Read [data and evaluation](docs/DATA-MODELS-EVALUATION.md) for synthetic-corpus limits and [privacy/data governance](docs/PRIVACY-AND-LEGAL.md) for retention, rights requests and US/EU assessment before expanding the data scope.
+
+Future infrastructure prioritizes appropriate AWS, GCP and Azure services within verified allowances, alongside a measured hybrid use of existing capacity for persistent or heavy CPU workloads. The capacity plan records component placement and dependent costs; this direction does not imply automatic migration or free operation at large scale.
 
 Contact: [muhammadzahidulislam2222@gmail.com](mailto:muhammadzahidulislam2222@gmail.com).
 

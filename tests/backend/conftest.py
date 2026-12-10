@@ -14,6 +14,11 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from pydantic import SecretStr
 
+# Development opt-outs for the whole test session; test_gate_identity.py and
+# test_gate_review_fixes.py switch each requirement back on explicitly.
+os.environ.setdefault("VC_ACCOUNT_EMAIL_REQUIRED", "false")
+os.environ.setdefault("VC_MFA_REQUIRED_PRIVILEGED", "false")
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 
@@ -44,6 +49,10 @@ def settings() -> Any:
         session_creations_per_hour=100,
         max_active_sessions=100,
         embedding_enabled=False,
+        # Enforcement has dedicated tests (test_gate_identity.py); older flows predate it.
+        mfa_required_privileged=False,
+        # Older flows register without email; test_gate_identity.py covers email-backed registration.
+        account_email_required=False,
     )
     migrate(result)
     os.environ["VC_DATABASE_URL"] = runtime_url

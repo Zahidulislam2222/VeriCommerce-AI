@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import time
 from typing import Any
 from uuid import uuid4
 
@@ -11,6 +13,7 @@ from psycopg.types.json import Jsonb
 
 from .database import Connection, tenant_lock, transaction
 from .models import CatalogInput
+from .observability import log
 from .repository import audit, citation, current_passages, ingest, source_fingerprint
 from .settings import Settings
 
@@ -131,6 +134,7 @@ def process_one(settings: Settings) -> bool:
                 "lease_until=now()+(%s * interval '1 second') WHERE tenant_id=%s AND id=%s",
                 (settings.worker_lease_seconds, tenant_id, job["id"]),
             )
+        started = time.perf_counter()
         try:
             with transaction(settings, tenant_id) as db:
                 # Claim attempts fence a paused worker after its expired lease was reclaimed.
@@ -167,6 +171,14 @@ def process_one(settings: Settings) -> bool:
                     (Jsonb(result), tenant_id, job["id"], expected_attempt),
                 )
                 audit(db, tenant_id, "job.succeeded", str(job["id"]), settings)
+            log(
+                logging.INFO,
+                "job.succeeded",
+                job_id=str(job["id"]),
+                kind=job["kind"],
+                attempt=expected_attempt,
+                duration_ms=round((time.perf_counter() - started) * 1000, 1),
+            )
         except Exception as exc:
             with transaction(settings, tenant_id) as db:
                 terminal = (
@@ -188,5 +200,15 @@ def process_one(settings: Settings) -> bool:
                 ).fetchone()
                 if changed:
                     audit(db, tenant_id, "job.failed" if terminal else "job.retry", str(job["id"]), settings)
+            log(
+                logging.WARNING if not terminal else logging.ERROR,
+                "job.failed" if terminal else "job.retry",
+                job_id=str(job["id"]),
+                kind=job["kind"],
+                attempt=job["attempts"] + 1,
+                error_class=type(exc).__name__,
+                fenced=changed is None,
+                duration_ms=round((time.perf_counter() - started) * 1000, 1),
+            )
         return True
     return False

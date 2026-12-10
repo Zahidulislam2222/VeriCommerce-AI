@@ -1,0 +1,14 @@
+{
+  "verify": {
+    "subject": "Confirm your VeriCommerce AI email address",
+    "body": "Hello,\n\nConfirm this email address to finish creating your VeriCommerce AI account:\n\n{link}\n\nThe link works once and expires in {minutes} minutes. If you did not create an account, you can ignore this message.\n\nVeriCommerce AI"
+  },
+  "reset": {
+    "subject": "Reset your VeriCommerce AI password",
+    "body": "Hello,\n\nA password reset was requested for this email address. Choose a new password here:\n\n{link}\n\nThe link works once and expires in {minutes} minutes. Resetting signs out every existing session. If you did not ask for this, ignore this message; your password is unchanged.\n\nVeriCommerce AI"
+  },
+  "existing": {
+    "subject": "Someone tried to register with your VeriCommerce AI email",
+    "body": "Hello,\n\nSomeone tried to create a VeriCommerce AI account with this email address, which already has an account. No new account was created.\n\nIf it was you, sign in, or reset your password here:\n\n{link}\n\nThe link works once and expires in {minutes} minutes.\n\nVeriCommerce AI"
+  }
+}

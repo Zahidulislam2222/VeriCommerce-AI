@@ -2,7 +2,7 @@
 
 Operational values have one owner. Maintained content is data, credentials are protected secrets, and API/schema syntax is a compatibility contract.
 
-Current release `20261018-phase5-02` follows quota release `20261018-phase3-01`, the integrated expansion `20261018-phase1-01` and the verified 2026-10-15 evidence release, still reporting API version 0.2.0. Its 228 artifact hashes match and four services passed verification. Dedicated Shopify OAuth installation with read-only scope and initial sync of 61 products, 23 sources and 206 passages have been verified. Azure Free publication and four initial plus four final-source AWS validator invocations have separate evidence; the final AWS ZIP and republished Azure assets match current source. The GCP IAM-authenticated three-document smoke passed three cases and its temporary resources were removed before the approved deadline. These provider runs validate separate sanitized contracts; configuration validation alone does not establish general quality or zero final charges. Two actual HMAC-verified Shopify update events were separately observed and reconciled exactly with full sync after an owner-approved Admin title change and restoration; the app retained only `read_products` and made no product-write calls.
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. API version remains 0.2.0. The patched 45-package runtime lock changes only `cryptography` from 46.0.6 to 50.0.2; CFFI stays 2.1.1. The verified Linux wheel uses OpenSSL 4.0.3. The actual running API/worker image independently matched all 45 runtime pins, including cryptography 50.0.2/OpenSSL 4.0.3. All 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. Prior connector/cloud results retain their individual scope in [release evidence](RELEASE-VERIFICATION.md).
 
 | Boundary | Owner | Treatment |
 |---|---|---|
@@ -16,7 +16,7 @@ Current release `20261018-phase5-02` follows quota release `20261018-phase3-01`,
 | Cloud deployment | `infra/cloud/tofu/` | Provider-validated examples/plans; never implicit billing/API activation |
 | Protocol | API paths, HTTP semantics, SQL schema | Compatibility review before changes |
 
-`VC_SETTINGS_FILE` selects a protected dotenv file. API/worker receive only the restricted database DSN. Administrator credentials go only to migration. Private recovery material, local environment files and operator state stay out of public artifacts/history. Direct dependency pins must match the production hash lock. The final clean locked environment passed 142 backend/infrastructure checks and package consistency with Pillow 12.3.0; an earlier direct-pin mismatch was corrected without changing the version already running on the server.
+`VC_SETTINGS_FILE` selects a protected dotenv file. API/worker receive only the restricted database DSN. Administrator credentials go only to migration. Private recovery material, local environment files and operator state stay out of public artifacts/history. Direct dependency pins must match the production hash lock. The phase5 baseline clean locked environment passed 142 backend/infrastructure checks and package consistency with Pillow 12.3.0; an earlier direct-pin mismatch was corrected without changing the version already running on the server.
 
 ## Setting groups
 
@@ -61,3 +61,19 @@ Optional cloud adapters use their own typed JSON owner because they package inde
 Deployment reserves a loopback port and nonoverlapping network from actual inventory. Its dynamic pool excludes the fixed trusted proxy address. Cache and Nginx temporary paths must be writable under the actual nonroot UIDs/read-only filesystem. Examples do not authorize shared-service mutation.
 
 Every configuration change updates its example, validation, regression coverage and release evidence. Audit public artifacts for credentials, private addresses, workstation paths and unintended environment output.
+
+## Change and audit checklist
+
+Before changing a quota, timeout, provider or region, identify the typed owner and every dependent bound. In particular, binary/base64 transport, reverse-proxy body size, parser storage/memory/result size and worker deadline must agree. Password CPU limits, model threads and database connection timeouts protect different resources; raising one quota is not a capacity validation.
+
+Public `VITE_` values are compiled into the browser; never place credentials there. `DEV_API_TARGET` is a local build-tool proxy input, inherited by production-artifact serving for integration checks. Browser requests retain same-origin `/api`. Production deployment uses the reviewed reverse-proxy configuration rather than embedding a private API address into JavaScript.
+
+Release verification inventories intended public files through Git, scans obvious secret patterns and privately compares configured secret values without printing them. Protected settings, credentials, keys, database archives, provider state and project records stay ignored and outside release allowlists/history. Stable HTTP paths, signed-provider syntax and schema identifiers remain protocol constants; provider/model/limit choices remain configuration. Regression checks enforce settings/example coverage, lock consistency, maintained-copy discovery and production-artifact CI serving.
+
+The security candidate clean environment passed 143 checks and exact installed-version equality for all 45 runtime pins. PyPI metadata matched every locked wheel hash; strict PyPI and OSV advisory scans reported zero known findings and zero skipped packages. CI-only `pip-audit==2.10.1` is pinned separately and never enters the application image. An advisory database result is point-in-time evidence, not a claim that future advisories cannot appear.
+
+## Current candidate limits
+
+The current source has 107 typed backend fields and exactly 107 unique matching example entries. `VC_AUDIT_PAGE_SIZE` and `VC_DOCUMENT_CHUNK_CHARS` move existing operational choices into that owner, preserving defaults of 50 events and 4,000 text characters. Public claim-value/passage maxima remain named schema constants; this does not change the API shape or migrate stored data. Final release evidence must bind the changed source.
+
+The Ask history limit, guidance-view allowlist and public help/contact routes live in `src/config.ts`; maintained guidance and privacy wording live in validated `src/data/core.json`. The six-entry limit stores only volatile questions/product scopes. The existing request deadline remains in central configuration. Caller cancellation composes with that deadline and preserves credentials, expected-workspace headers and authorization failures. No new provider, runtime environment field or persistent chat store is introduced by the UI change.

@@ -34,8 +34,12 @@ def isolated_fake_store(monkeypatch: Any) -> None:
 def browser(settings: Any) -> TestClient:
     from vericommerce_core.main import create_app
 
+    # A distinct client address keeps this module's sign-ins out of other modules' rate buckets.
     return TestClient(
-        create_app(settings), base_url="https://testserver", headers={"Origin": "https://testserver"}
+        create_app(settings),
+        base_url="https://testserver",
+        headers={"Origin": "https://testserver"},
+        client=("shopify-tests", 50000),
     )
 
 
@@ -47,6 +51,12 @@ def register(client: TestClient) -> dict[str, Any]:
     )
     assert response.status_code == 200, response.text
     return dict(response.json())
+
+
+def accept_invitation(client: TestClient, identity: dict[str, Any]) -> None:
+    """Invitations become memberships when the invited account signs in."""
+    response = client.post("/api/auth/login", json={"email": identity["user"]["email"], "password": PASSWORD})
+    assert response.status_code == 200, response.text
 
 
 def configured(settings: Any) -> Any:
@@ -245,6 +255,7 @@ def test_four_role_matrix_membership_revalidation_and_cross_tenant(settings: Any
                 ).status_code
                 == 200
             )
+            accept_invitation(client, identity)
             assert client.post("/api/auth/tenant/select", json={"tenant_id": tenant}).status_code == 200
         catalog = json.loads(config.seed_path.read_text())
         for client, role in zip(clients, ["owner", "reviewer", "editor", "viewer"], strict=True):
@@ -481,6 +492,7 @@ def test_oauth_browser_binding_live_owner_recheck_and_exclusive_shop(settings: A
             ).status_code
             == 200
         )
+        accept_invitation(other, second)
         _, params = oauth(owner, config)
         assert (
             owner.patch(

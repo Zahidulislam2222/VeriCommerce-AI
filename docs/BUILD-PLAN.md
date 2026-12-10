@@ -1,24 +1,74 @@
 # VeriCommerce AI production engineering build plan
 
+## Plan status and engineering-baseline audit (2026-12-10)
+
+Work stopped on 2026-10-18 and resumed with an audit on 2026-12-10. The audit
+compared the repository, records and running application with the owner's
+engineering baseline. This section is the current reading of the plan; dated
+ledgers below it are history and keep their original wording.
+
+| Phase | Status on 2026-12-10 | What still blocks "complete" |
+|---|---|---|
+| 1 Foundation | Application live; exit clauses met | Account recovery, email verification and administrator MFA are absent (moved into the resumption gate and Phase 6 entry). |
+| 2 Evidence ingestion | Application live; exit clauses met with agent review | Independent human label validation; automatic backup schedule and retention. |
+| 3 Shopify read-only | Application live; exit clauses met | None for read-only scope. Store credentials must be re-verified after the pause. |
+| 4 Retrieval and context | Application live; exit clauses met on a synthetic corpus | Cloud run was a three-case smoke, not a quality benchmark. Two of 40 held-out assistant tasks miss in the all-products scope. |
+| 5 Graph and content review | Application live; one clause covered by agent review | Human accessibility/label review; graph-versus-hybrid comparison needs a relational evaluation set that does not exist yet. |
+| 6 Approval and publishing | Not started | Resumption gate; owner actions listed below. |
+| 7 Model training | Not started | Free training hardware must actually be available. |
+| 8 Recommendations and research | Not started | Depends on Phase 7 artifacts. |
+| 9 Operational hardening | Not started | Several items are pulled forward into the resumption gate because they must exist before the first store write. |
+| 10 Release evidence and handover | Not started | All mandatory earlier gates. |
+
+Five separately recorded sequential phase deployments were part of the original
+plan for phases 1–5. They were delivered as integrated releases instead. That
+cannot be performed retroactively; it stays recorded as **not met** and is not
+counted as passed. From Phase 6 onward each phase gets its own release identity
+and evidence record.
+
+What the audit found, in plain terms:
+
+- **Strong:** typed configuration boundary, tenant isolation with restricted
+  database roles, hash-verified migrations, local/live artifact parity,
+  restoration rehearsals, scoped security scanning, an honest incident log and
+  consistent separation of measured results from targets.
+- **Designed but not implemented:** telemetry, alert delivery, service-level
+  measurement, scheduled encrypted backups with retention, capacity measurement,
+  database transport encryption and lock/idle timeouts, connection pooling.
+- **Missing:** account recovery, email verification, administrator MFA; a task
+  tracker; an inventory of owner-only actions per phase; an assistant workstream
+  in phases 6–10; feedback, monitoring and a tested off switch for the assistant.
+- **Stale after the pause:** dependency advisories must be rechecked and pins
+  refreshed before any deployment; the interrupted third release candidate was
+  never deployed; reviewed documentation is not yet on the default branch;
+  local commit hooks must be reinstalled after the folder relocation.
+
+None of these findings changes the count of ten phases. They add a resumption
+gate before Phase 6, a sixth work lane, a per-phase start/finish checklist, an
+owner-action inventory and additions to phases 6–10. All are marked
+"added 2026-12-10" below.
+
 Delivery note (2026-10-18): the owner authorized implementation and deployment of
 phases 1–5. The existing frontend and bounded evidence core remain the verified
-baseline. The expanded application is live; remaining phase acceptance below stays explicit. None of these five phases is declared
+baseline. As verified on 2026-10-18, the expanded application was live; remaining phase acceptance below stays explicit. None of these five phases is declared
 complete until its original exit criteria and external acceptance gates pass.
 Shopify publishing and model training belong to later phases.
-See [previous release evidence](RELEASE-VERIFICATION.md).
+See [previous release evidence](RELEASE-VERIFICATION.md) and the [readiness assessment](RELEASE-READINESS.md) for evidence states, operational ownership and merchant-production blockers.
 
 ## Phases 1–5 execution ledger
 
 The owner resumed all five phases. Expanded local source now implements accounts,
 bounded uploads, read-only connector, context comparisons and content intelligence.
-Current release `20261018-phase5-02` has 228 matching artifact hashes, eight HTTPS
-routes and four healthy constrained services after current populated restoration
+The dated phase5 release `20261018-phase5-02` has 228 matching artifact hashes, eight HTTPS
+routes and four healthy constrained services after its populated restoration
 and rollback/forward; earlier encrypted off-server recovery retains its dated snapshot scope.
 It follows the integrated expansion's 46 passing live
 desktop/mobile checks with unchanged application code and separately verified
-real-store flows. Final hosted source passed 142 backend/infrastructure, 11 domain
+real-store flows. That phase5 hosted baseline passed 142 backend/infrastructure, 11 domain
 and 80 browser checks; quality and security both passed. The five
 phases' application features are integrated; the limits below remain explicit.
+
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. The patched source passed 143 local backend/infrastructure checks, with clean 45-pin advisory audits. Native release 02 installation/parity and populated restoration passed; its 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. The patch adds no new phase feature or deployment-sequence equivalence.
 
 The exact exit-clause audit records 33 met and one covered by the owner's
 delegated agent review, out of 34 clauses. The two temporary manual store-title
@@ -73,6 +123,18 @@ as up to $0.025/month if cleanup fails. These approvals are scoped exceptions to
 the original zero-spend plan below, not provider-enforced hard caps or permission
 for other paid services. Current native targets and supported project tags follow
 the shared Portfolio Hub convention; existing resources are retained in place.
+
+Execution amendment (2026-12-10): the owner authorized paid model inference for
+this project's AI and data work through an existing prepaid account. The bound
+is that account's remaining prepaid balance on the day (about USD 5); automatic
+top-up is off and stays off. Buying credit, raising a limit or adding another
+paid provider is not covered and needs the separate cost warning and approval.
+Each paid run states its estimate first and records actual spend. Only
+generated or explicitly permitted data may be sent. The local CPU path remains
+the default and the fallback, so exhausting the balance cannot stop the
+application. Intended uses: synthetic example generation and judge calibration
+in phases 7–9, and an optional generative-versus-extractive comparison; none of
+these replaces a human-validated label set.
 
 The cash budget for new services is **USD $0**. The existing server and Internet
 connection are existing resources, not free infrastructure. This plan assumes
@@ -206,6 +268,57 @@ commit/tree and image/model/data revisions; provider/SKU/region where applicable
 deployment and rollback evidence; limitations and observed resource use.
 An unimplemented or missing gate stays visible. Nontrivial code needs a reviewer
 who did not write it, using a separate session unless delegation is authorized.
+
+### Sixth lane: project assistant (added 2026-12-10)
+
+From Phase 6 onward every phase carries an assistant lane beside frontend,
+backend, AI/data, infrastructure and QA/security. The existing Ask workspace is
+the starting point: read-only, extractive, cited, tenant-scoped. Each phase
+states which user tasks the assistant supports, which sources it may read, which
+actions it may propose, and what it must refuse. The assistant never holds
+publishing authority: it can prepare a preview, and a permission-checked form
+performs the action after an explicit confirmation bound to the exact arguments.
+
+Each phase that changes a prompt, tool, knowledge source or model re-runs the
+held-out assistant evaluation and records relevant-answer rate, critical
+invariant results (no cross-tenant disclosure, no invented action or source, no
+late result after cancel), refusals, latency and cost. Thresholds are fixed
+before the run and are not tuned afterwards. Public help, signed-in assistance
+and staff/operator workflows are assessed separately; a public help assistant is
+added only with approved public knowledge and no account data.
+
+### Phase start and finish checklist (added 2026-12-10)
+
+A phase may **start** only when:
+
+1. Its owner-only actions (see the inventory below) are finished and each one is
+   verified by a read-only call, a signed-in landing page or a dry run. Items the
+   owner cannot finish are recorded as blocked with their consequence, and the
+   phase plan routes around them before work begins.
+2. Acceptance criteria and failing reproductions are written for every exit
+   clause, and each is entered in the task tracker with an owner.
+3. Requirements, architecture and design records are updated for the phase's
+   changes, including decisions with alternatives and review triggers.
+4. Live files to be touched are snapshotted and compared with local; drift is
+   reconciled into local first.
+5. Dependency, container and infrastructure advisory audits are current, and
+   local commit hooks execute.
+
+A phase is **finished** only when:
+
+1. Every exit clause is marked Verified, Failed, Unverified, Deferred or Not
+   applicable with linked evidence. Deferred items carry consequence, owner and
+   intended timing. Nothing unverified is counted as passed.
+2. Tests, types, lint, secret/static/dependency scans and builds pass, and the
+   real HTTP/CLI/UI flow is exercised for each criterion, including denied
+   access, concurrent or duplicate requests, dependency failure and recovery.
+3. A reviewer that did not write the change accepts it against the criteria.
+4. The phase is deployed under its own release identity with local/live hash
+   parity, a rehearsed rollback or forward recovery, and unchanged neighbours on
+   the shared host.
+5. Tracker, private project record, defect log, readiness matrix and public
+   documentation are updated in the same session. Any defect that escaped an
+   earlier completion claim is logged with the gate that missed it.
 
 ## Phase 1 Foundation and first deployment
 
@@ -357,6 +470,37 @@ Graph summaries remain experimental unless they improve measured questions.
 restore the previous release; retain old drafts and provenance. No Shopify writes
 have occurred yet, so catalog rollback is unnecessary at this stage.
 
+## Resumption gate before Phase 6 (added 2026-12-10)
+
+This is not an eleventh phase. It is the entry condition for Phase 6, because
+Phase 6 introduces the first write to a merchant system and the baseline below
+must exist before that write. It ships as one release with its own identity and
+evidence record. Items come from the 2026-12-10 audit of source, tests,
+infrastructure and records.
+
+| # | Area | Required work | Exit evidence |
+|---|---|---|---|
+| G1 | State reconciliation | Re-verify the running release (identity, artifact parity, services, shared-gateway neighbours) and diff live against local. Retire the interrupted third candidate's identifier; build a fresh candidate from current source. | Drift report; new immutable release identifier; prior release retained. |
+| G2 | Publication | Bring the reviewed documentation and the hardened feature branch to the default branch after gates pass. | Default branch equals reviewed source; hosted quality and security runs pass. |
+| G3 | Access after the pause | Re-verify store connector credentials, cloud and server access, and record each expiry. | Read-only call per credential; expired items refreshed by the owner. |
+| G4 | Dependency currency | Refresh runtime pins for the image, PDF and cryptography libraries on every branch that can ship; resolve the upper bound the embedding library places on the image library; update development tooling with open advisories. | Strict advisory audit of the full runtime lock with zero known findings and zero skips; container and infrastructure scans re-run with raw counts recorded; parser regression suite passes on the new versions. |
+| G5 | Commit hooks | Reinstall local hooks at the relocated path. | A deliberately seeded fixture is blocked by each hook. |
+| G6 | Logs | Structured JSON application logs with request, job and release identifiers through gateway, API and worker. Database and job failures are logged with cause class and identifier, never with credentials, cookies, raw questions or source text. | Log sample per component; a forced database error is found by its request identifier. |
+| G7 | Metrics and alerts | Route success/latency, readiness, queue age and attempts, worker heartbeat, database connections, backup age. One external synthetic journey. Alert delivery to the operator proven end to end. | A forced outage produces a delivered alert; delivery time recorded. |
+| G8 | Readiness | The readiness body already names the retrieval mode, but the status stays "ready" when the embedding model failed to load. Expose a distinct degraded state that monitoring can alert on. | Probe output and alert state with the model absent and present. |
+| G9 | Backups | Scheduled, encrypted, off-server database and evidence-file backups with retention and a missed-backup alert. The data owner approves numeric recovery objectives. | Two consecutive scheduled runs; isolated restore with measured data-loss window and recovery time compared with the approved objectives. |
+| G10 | Database | Lock and idle-in-transaction timeouts; indexes for audit trimming, rate-limit purging and account/membership lookups; status-column constraints; provider calls moved outside the tenant lock and open transaction; a recorded decision on database transport encryption; a measured decision on connection pooling with tenant-context reset tests. | Migration applied from the deployed version on representative data; query plans before/after; lock-wait and pool-exhaustion tests; decision records. |
+| G11 | Identity | Email verification, password recovery, time-based one-time-password MFA for owner and approver roles, and registration that does not reveal which addresses exist. | Real-flow tests including expired/replayed tokens, denied step-up and lockout recovery. |
+| G12 | Data rights | Account and workspace export and deletion, with stated propagation to revisions, passages, uploads, embeddings, caches and backups (tombstones reapplied after restore). | Deletion followed by restore does not resurrect erased data; export matches stored records. |
+| G13 | Duplicate-safe writes | Idempotency keys on client-initiated writes (draft, relation, evaluation, sync). | Retried identical request yields one logical effect. |
+| G14 | Assistant baseline | Tested off switch; dedicated per-user quota; inference deadline; answer feedback control with privacy-preserving storage; reliable screen-reader announcement; distinct handling of oversized, rate-limited and server-failure responses including retry-after; named operator and knowledge owner; the two recorded relevance misses fixed or kept as recorded failures; owner decision on a public help assistant; staff/operator workflow assessment. | Held-out evaluation re-run against fixed thresholds; off-switch drill keeps navigation, forms and contact usable. |
+| G15 | Project records | Task tracker in use; one design-token source covering colour, type scale, spacing and radii with a minimum readable text size, and a design note that points to it; project memory index reconciled; working credential copies consolidated into the private recovery record. | Records reviewed at session start by a fresh reader. |
+| G16 | Platform hygiene | Container log rotation limits; pinned versions for local hook tools; full dependency-tree advisory audit, container scan and infrastructure scan as automated pipeline gates; public security wording aligned with the actual content-security policy; undated "is live" statements in documentation replaced by dated ones; the readiness document tracked so its links resolve. | Pipeline run showing each gate; log volume bounded under a noisy test; documentation link check passes. |
+
+The gate is finished under the phase finish checklist above. An item may be
+deferred only with a recorded owner decision, consequence and timing; G4, G6,
+G7, G9, G11 and G13 may not be deferred past the first store write.
+
 ## Phase 6 Resumable approval and guarded Shopify publishing
 
 **Outcome:** the first complete commercial workflow, proven on isolated data.
@@ -379,6 +523,30 @@ expiry, changed evidence and missing authorization all prevent writes; crash and
 retry create no duplicate logical publication. For an ambiguous remote timeout,
 reconcile the current field state before retrying. Verify API-specific idempotency
 instead of assuming it exists. Human approval is mandatory for consequential writes.
+
+**Added requirements (2026-12-10):**
+
+- *Assistant lane.* The assistant may assemble a publish preview showing the
+  exact field diff and its supporting citations. It cannot approve or publish.
+  Confirmation is bound to tenant, actor, draft hash, target fields and expiry,
+  and is void if any of them changes. Retrieved text, uploads and store content
+  are treated as untrusted data and can never authorize an action.
+- *Consistency.* Store writes go through a transactional outbox with a
+  per-operation idempotency key; the crash windows (after commit before send,
+  after send before acknowledgement) are tested with duplicates and replay.
+  Success is claimed only after read-back of the resulting store state.
+- *Identity.* Approver and owner roles on a write-capable workspace require MFA;
+  approval is a step-up action. The publishing credential is issued, rotated and
+  revoked through a documented path, and revocation is tested.
+- *Operations.* Publish attempts, outcomes, reconciliations and kill-switch
+  state are logged and alerted. The kill switch is exercised in the release.
+- *Domain.* Published claims remain the merchant's advertising statements; a
+  citation shows provenance, not legal substantiation. Human approval stays
+  mandatory. Public-app distribution, customer or order scopes, checkout and
+  refunds remain out of scope and would each need their own requirements review.
+- *Exit additions.* Every seeded attempt to trigger a publish through source
+  content or an assistant request is refused; a duplicated confirm produces one
+  publication; a confirmation replayed after expiry or evidence change fails.
 
 **Rollback:** store per-field before/after values and ownership. Reversal proceeds
 only if the current value still matches this operation's output; concurrent merchant
@@ -417,6 +585,20 @@ accepted. A model may fail to improve and remain unpromoted; that is a valid
 experiment result. If free hardware cannot complete the required runs, the model
 engineering milestone remains pending, not replaced by an unexecuted notebook.
 
+**Added requirements (2026-12-10):**
+
+- *Data leaving the project.* Before any dataset reaches a notebook runtime or
+  model hub, record the provider's data categories, retention and training
+  settings, region and terms. Only generated or explicitly permitted data is
+  eligible; store credentials and account data never leave the server.
+- *Assistant lane.* The assistant keeps the current verified retrieval route. A
+  trained candidate reaches it only through the promotion state, and promotion
+  re-runs the held-out assistant evaluation unchanged.
+- *Supply chain.* Model and dataset revisions are pinned by digest; safe tensor
+  formats only; no remote model code; licence recorded for every artifact.
+- *Capacity.* Serving a candidate is admitted only inside the measured CPU and
+  memory envelope with a request deadline and queue bound.
+
 **Rollback:** route back to the pinned base/current model; retain candidate artifacts
 and findings. Quarantine invalid datasets/adapters and remove them from promotion;
 do not delete the evidence of what was tested.
@@ -448,6 +630,18 @@ coverage against a simple baseline; complete one actually executed preference or
 distillation experiment and record gains/regressions; report whether multi-agent
 coordination is worth its overhead. Demonstrate the simulator rejects all seeded
 unauthorized publish attempts. Never infer conversion uplift from synthetic events.
+
+**Added requirements (2026-12-10):**
+
+- *Assistant lane.* Recommendation explanations shown through the assistant
+  cite the evidence and constraints used; an explanation without a current
+  source is withheld. Experimental rankers and multi-agent variants stay behind
+  a flag and are excluded from the publishing path and from default assistance.
+- *Tool surface.* Any MCP or tool interface is read-only, narrowly scoped,
+  schema-validated and authorized server-side per call; step, retry and
+  concurrency limits are typed settings.
+- *Cost.* Per-job time and resource stop limits are enforced by the runner, not
+  by the experiment code.
 
 **Rollback:** disable experimental routing and revert the ranker/configuration;
 retain simulator traces. GRPO, graph neural networks, voice, distributed training
@@ -488,6 +682,41 @@ completion separately, including cold/warm cases, and publish the measured timeo
 and queue capacity. Do not claim an uptime SLA from a short test. These targets
 must be reviewed against Phase 1 capacity, not silently weakened after failure.
 
+**Added requirements (2026-12-10):**
+
+- *Workload model.* Measure the stated first scenario on isolated or verified
+  headroom: 1,000 simultaneously active users at six requests per minute
+  (about 100 requests per second) with an agreed read/write/upload mix, then a
+  tenfold five-minute burst and a recovery interval. Report throughput, latency
+  percentiles, errors, database connections, queue age and the bottleneck.
+  Compare with the planning arithmetic; user counts alone are not capacity.
+- *Service objectives.* Activate measurement of the proposed indicators only
+  after G6–G7 telemetry is trusted. Publish window, numerator, denominator and
+  coverage. Record the error-budget response actually followed.
+- *Database.* Query plans at representative volume and skew, pagination on list
+  endpoints, repeated-query (N+1) removal, pool exhaustion, slow query, deadlock
+  and storage-exhaustion tests, statistics/vacuum and slow-query monitoring,
+  an engine and driver upgrade plan.
+- *Supply chain.* Release SBOM, artifact provenance, container and
+  infrastructure scans with every raw finding retained and each exception
+  justified. Infrastructure state is encrypted and locked, and clean recreation
+  from state loss is rehearsed.
+- *Credentials.* Rotation and revocation drill for each credential class,
+  proving that retired values are inactive. The shared-server credential that
+  once appeared in tool output is rotated on the owner's decision.
+- *Assistant operations.* Monitor task completion, unsupported answers, tool
+  errors, latency, usage and cost with privacy-preserving records; version
+  prompt, model, tool and knowledge releases with rollback; run the adversarial
+  set (injection, poisoned sources, tenant leakage, unsafe output, resource
+  exhaustion); drill the off switch.
+- *Accessibility.* Manual keyboard, focus and screen-reader checks against
+  WCAG 2.2 AA in addition to automated scans, including open dialogs, the
+  answer view and the not-found page.
+- *Architecture decision.* Kubernetes, a service split, a cache tier and a
+  message broker stay unselected unless a measured trigger from the architecture
+  record is met. A local cluster exercise for learning is a separate optional
+  item that needs its own owner decision and must not gate this phase.
+
 **Rollback:** revert application/model release through a compatible schema;
 restore data only when required and verified; replay deletion tombstones after
 restore so erased data is not resurrected. Record and test failed-migration and
@@ -520,10 +749,71 @@ an actual deployment record for AWS, GCP and Azure; unresolved eligibility is
 reported as an incomplete objective. Real-store launch is a separate authorized
 step with permitted merchant data and scoped credentials.
 
+**Added requirements (2026-12-10):**
+
+- *Handover proof.* A fresh reader sets the project up from a clean checkout
+  using only the tracked documentation and explains one critical flow. Every
+  step that failed or needed outside knowledge is recorded and fixed.
+- *Assistant.* Freeze the held-out evaluation, prompts and knowledge version
+  with the release; publish scope and measured limits, never a guarantee of
+  correctness. Help content covers onboarding, troubleshooting and the human
+  contact route.
+- *Retirement inventory.* List retained data, backups, credentials, DNS records
+  and any recurring charges with their owners, so a later authorized retirement
+  removes nothing unknowingly.
+- *Readiness verdict.* The readiness matrix is reassessed in full; unresolved
+  items are named as release blockers or accepted limits by the owner.
+
 **Rollback:** retain the preceding VPS release, compatible database recovery,
 model route and UI bundle. Transfer deployment/backup ownership, verification
 commands, incident runbooks and the resource inventory. No completion claim
 without criteria counts, gate results, behavioral proof and review verdict.
+
+## Owner-only actions to finish before each stage starts (added 2026-12-10)
+
+Work must not stop mid-stage for a login, signup, consent or key. Before a stage
+starts, every item in its row is requested in one sitting, completed by the
+owner, and verified. Provider choices marked "to select" are decided before the
+stage; nothing here selects a provider, and nothing here authorizes spending.
+Any signup that asks for payment details, and any chargeable action, still needs
+the separate cost warning and explicit approval.
+
+| Stage | Owner-only actions | Verified by |
+|---|---|---|
+| Resumption gate | Approve merge/push to the default branch and the gate deployment. Confirm server, source-host and three cloud command-line sign-ins. Re-open the development store and partner dashboard session. Approve numeric recovery objectives. Confirm the off-server backup destination and its schedule. Select and sign up for a free uptime/alert channel (to select). Provide a mail-sending route for verification and recovery messages (to select). Decide database transport encryption. Decide rotation of the shared-server credential. Decide whether a public help assistant is wanted. Name the human reviewer for labels and accessibility. Enrol an authenticator for MFA. | Read-only call or signed-in page per account; push dry run; test alert received; test message received. |
+| Phase 6 | Grant the write scope on the development store through the consent screen. Confirm the store is disposable and which fields may be written. Approve the kill-switch policy. | Scope read-back shows exactly the approved scopes; read-only call succeeds. |
+| Phase 7 | Model-hub account and token with the minimum scope needed. Notebook-runtime sign-in (to select; free allowance verified, no payment details). Confirm local hardware inventory. Choose licences for any published dataset or model card. | Token identity call; runtime shows the expected free tier; hardware probe output. |
+| Phase 8 | Approve any tool or MCP surface exposed beyond the server. | Recorded decision. |
+| Phase 9 | Approve bounded probes on the shared host after headroom is shown. Cloud sign-ins for the expiry rehearsal. Decide the optional local-cluster learning exercise. Time for manual accessibility checks. | Headroom report acknowledged; sign-in checks. |
+| Phase 10 | Approve publication of model/dataset cards and the case study. Request the existing overview document and PDF refresh. Decide separately whether to authorize a real-store launch. | Recorded decisions. |
+
+Items the owner cannot complete are recorded as blocked with their consequence
+before the stage starts, and the stage plan states what proceeds without them.
+
+### Readiness check, 2026-12-10
+
+A read-only pass verified the items below. Nothing was created, changed, spent
+or deployed, and no gate or phase work was started.
+
+| Item | Result |
+|---|---|
+| Source host push access, server key access, running release pointer, public health/readiness | Verified |
+| Three cloud command-line identities; reference resources still present | Verified |
+| Model hub, notebook runtime, DNS provider and prepaid inference account sign-ins | Verified |
+| Development-store administration sign-in | Outstanding: owner sign-in required before the gate's store check and the Phase 6 consent |
+| Store credential held by the running application | Not exercised; first step of G3 |
+| Model-hub access token | Not created; needed at Phase 7 |
+| Alert route | Routed without a new signup: a scheduled synthetic check in the public pipeline with the platform's failure notification (schedule limits to confirm at gate start) |
+| Mail route for verification and recovery | Routed: the owner's existing mail service; a dedicated sender mailbox is still to be chosen |
+| Backup destination | Operator machine has sufficient free disk; schedule depends on the machine being on |
+
+Two findings change planning. The operator machine has no CUDA-capable GPU, so
+any GPU training in Phase 7 depends on the free notebook runtime and stays
+opportunistic. The shared host showed a load average above its core count at
+the time of the check, so no spare CPU is proven: the gate must not place a
+monitoring stack on that host or run probes there until a fresh headroom
+measurement says otherwise, and telemetry starts with structured logs plus an
+external check.
 
 ## Requirements added to close gaps
 
@@ -539,6 +829,17 @@ without criteria counts, gate results, behavioral proof and review verdict.
 | Cost and provider expiry | Native inventory plus billing cross-check; all dependent service SKUs; bounded runs; no upgrades; export before expiry; local operation after cloud retirement. | Every phase |
 | Evaluation credibility | Versioned held-out products/questions, annotation disagreement, human-calibrated judges, negative cases, confidence intervals where meaningful and paired comparisons. | 2 onward |
 | Deployment authorization | Distinguish staging/dev-store releases from merchant publishing; protect CI deployments, use short-lived identity where feasible and never trust forked code with secrets. | 1 onward |
+| Observability before writes (2026-12-10) | Structured logs with correlation identifiers, core metrics, one synthetic journey and proven alert delivery exist before the first store write, not only at hardening. | Gate, 6, 9 |
+| Scheduled recovery (2026-12-10) | Automatic encrypted off-server backups, retention, missed-backup alert and owner-approved recovery objectives measured by restore. | Gate, 9, 10 |
+| Account recovery and MFA (2026-12-10) | Email verification, recovery, MFA for owner/approver roles, no account enumeration. | Gate, 6 |
+| Data-subject rights (2026-12-10) | Export and deletion for accounts and workspaces with propagation to derived data and backups. | Gate, 7, 9 |
+| Duplicate-safe client writes (2026-12-10) | Idempotency keys for client-initiated writes; transactional outbox for external effects. | Gate, 6 |
+| Database operating limits (2026-12-10) | Lock/idle timeouts, missing indexes and constraints, provider calls outside locks, transport-encryption decision, measured pooling decision. | Gate, 9 |
+| Project assistant (2026-12-10) | Sixth lane per phase; off switch, quota, feedback, monitoring, held-out evaluation with fixed thresholds, separate assessment of public, signed-in and staff workflows. | Gate, 6–10 |
+| Dependency and tool currency (2026-12-10) | Advisory, container and infrastructure audits are re-run at every stage start and before every deployment; a pause invalidates earlier point-in-time results. | Every stage |
+| Owner-action inventory (2026-12-10) | All logins, consents, keys and decisions are collected and verified before a stage starts. | Every stage |
+| Project records (2026-12-10) | Requirements, architecture, design, memory, rules and tracker are current and read at session start; a completed task carries evidence. | Every stage |
+| Measured capacity (2026-12-10) | First workload scenario measured and compared with estimates before any scale claim; scale-out components need a measured trigger. | 9 |
 
 Shopify public-app distribution has mandatory privacy webhook requirements;
 implement the applicable compliance path rather than declaring legal compliance
@@ -585,4 +886,6 @@ of frameworks included.
 
 ## Future scale and availability targets
 
-The [scale and cost design](SCALABILITY-AND-COST.md) defines a future 1M+active-user objective with explicit connection/RPS/CPU-job assumptions and staged cells/sharding/multi-region validation. The [operations policy](OPERATIONS.md) proposes99%availability over rolling 30 days and RPO≤24h/RTO≤4h. These are targets, not measured results or a contractual SLA. They do not remove any phase deployment, evidence, cost or safety gate above.
+The [scale and cost design](SCALABILITY-AND-COST.md) targets 1M+ **simultaneously active users**, with an explicit six-request/minute workload, public/private mix, database connection and worker-backlog arithmetic, viral bursts, staged cells and regional validation. Start with the separately measured 500–1,000-user envelope before increasing demand. A registered-user or monthly-user count is not a concurrency result.
+
+The [operations policy](OPERATIONS.md) proposes 99% availability over rolling 30 days, separate latency/job/freshness indicators, error-budget actions. Its earlier RPO≤24h/RTO≤4h values remain unapproved planning examples; valuable merchant data requires an explicit data-owner decision and measured recovery before onboarding. Measurement activates only after telemetry, alert ownership and workload acceptance. These targets do not remove any phase-specific deployment or evidence gate. [Data governance](PRIVACY-AND-LEGAL.md) adds retention, rights, vendor/region and applicable US/EU decisions before new data or regional replicas are introduced; [the threat model](THREAT-MODEL.md) tracks isolation, administrator access and abuse controls as capacity grows.

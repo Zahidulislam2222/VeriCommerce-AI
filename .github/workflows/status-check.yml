@@ -1,0 +1,39 @@
+# Scheduled external check of the deployed service. A breach fails the run, and
+# GitHub's failed-workflow email is the alert route (owner decision D9, 2026-12-10).
+# Needs repository secrets VC_STATUS_BASE_URL and VC_OPS_TOKEN; without them it
+# exits 2 and fails loudly instead of passing silently.
+name: status-check
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: status-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            infra/ci
+            backend/requirements.lock
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Install the locked HTTPS client only
+        run: |
+          grep -E '^(anyio|certifi|h11|httpcore|httpx|idna|typing_extensions)==' backend/requirements.lock > .status-requirements.txt
+          python -m pip install --require-hashes --no-deps --only-binary=:all: -r .status-requirements.txt
+      - name: Check deployed health, readiness, queue, worker and backup age
+        env:
+          VC_STATUS_BASE_URL: ${{ secrets.VC_STATUS_BASE_URL }}
+          VC_OPS_TOKEN: ${{ secrets.VC_OPS_TOKEN }}
+        run: python infra/ci/status_check.py

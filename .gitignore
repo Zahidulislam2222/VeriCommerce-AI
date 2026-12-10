@@ -59,3 +59,5 @@ node_modules/
 .DS_Store
 Thumbs.db
 /study/
+/TASKS.md
+/.backups/

@@ -1,6 +1,6 @@
 # Evidence API
 
-API version **0.2.0**. The current release is `20261018-phase5-02`, following quota release `20261018-phase3-01`, the integrated expansion `20261018-phase1-01` and the verified 2026-10-15 evidence release. Its 228 artifact hashes, eight HTTPS checks and four healthy services passed verification. The preceding expansion passed 46 live browser checks; current development-store API flows were checked separately. These integrated releases carry phases 1–5 features; they are not five separately demonstrated phase deployments. The current deployment passed populated pre/post-migration restoration across 26 tables. An earlier authenticated encrypted recovery belongs to the dated `phase3-01` snapshot. Actual current-release rollback/forward preserved three approved drafts and persistent volumes, followed by 228-artifact parity and eight HTTPS checks. Separate Azure, AWS and GCP smoke contracts are documented with their limited scope in [release evidence](RELEASE-VERIFICATION.md).
+API version **0.2.0**. As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. The dependency/security refresh does not change these route contracts. Release-specific deployment, recovery, live browser and hosted evidence are recorded in [release verification](RELEASE-VERIFICATION.md); earlier phase5 and permitted-store checks retain their dated scope.
 
 All routes use same-origin `/api`; the machine-readable schema is `/api/openapi.json`. Interactive Swagger assets are disabled to retain the self-hosted CSP. The application supports temporary isolated browser workspaces and persistent membership-based account workspaces.
 
@@ -11,13 +11,18 @@ POST, PUT, PATCH and DELETE require an exact configured Origin; mutations use JS
 From an authorized same-origin browser:
 
 ```js
-await fetch('/api/session', {
+const sessionResponse = await fetch('/api/session', {
   method: 'POST',
   credentials: 'include',
   headers: { 'Content-Type': 'application/json' },
   body: '{}'
 });
-const response = await fetch('/api/products', { credentials: 'include' });
+if (!sessionResponse.ok) throw new Error('Workspace access failed');
+const { tenant_id } = await sessionResponse.json();
+const response = await fetch('/api/products', {
+  credentials: 'include',
+  headers: { 'X-Workspace-ID': tenant_id }
+});
 if (!response.ok) throw new Error('Product request failed');
 const { products } = await response.json();
 ```
@@ -29,16 +34,27 @@ const { products } = await response.json();
 | Route | Request / behavior |
 |---|---|
 | `GET /api/auth/me` | Authentication state, memberships, active tenant and capabilities |
-| `POST /api/auth/register` | `{email,password,tenant_name?}`; creates an empty persistent workspace and session |
-| `POST /api/auth/login` | `{email,password}`; creates an account session |
+| `POST /api/auth/register` | `{email,password,tenant_name?}`; with email delivery on, always `202` with the same body and a confirmation link sent (an existing address gets a notice instead); with it off (test/demo only), creates the workspace and session |
+| `POST /api/auth/verify` | `{token}` from the emailed link; confirms the address and accepts pending invitations; the user then signs in |
+| `POST /api/auth/verify/resend` · `POST /api/auth/password/forgot` | `{email}`; always `202` |
+| `POST /api/auth/password/reset` | `{token,password}`; ends every session of the account |
+| `POST /api/auth/login` | `{email,password}`; refused for an unconfirmed address when email is on; creates an account session (pending its second factor when one is on) and accepts pending invitations for a confirmed address |
 | `POST /api/auth/logout` | `{}`; revokes the current account session |
+| `POST /api/auth/mfa/enroll` · `/activate` | `{password}` then `{code}`; activation returns ten single-use recovery codes once and leaves other sessions needing the new factor |
+| `POST /api/auth/mfa/verify` · `/disable` | `{code}`: a six-digit authenticator code or a recovery code `xxxxx-xxxxx`; disabling clears verification on every session |
+| `POST /api/auth/mfa/recovery-codes` | `{code}` (current authenticator or unused recovery code); replaces every recovery code and returns the new ten once |
 | `POST /api/auth/tenants` | `{name}`; creates and selects a workspace |
 | `POST /api/auth/tenant/select` | `{tenant_id}`; requires current membership |
-| `GET /api/auth/members` | Owner-only member list |
-| `POST /api/auth/members` | Owner adds an already registered `{email,role}`; no invitation email |
+| `GET /api/auth/members` | Owner-only `{members,invitations}` |
+| `POST /api/auth/members` | Owner invites `{email,role}`; the same response whether or not the address has an account; rate-limited per owner per hour; `409` when email delivery is off but confirmation is required (no address could ever accept). The invitation becomes a membership when that address, once confirmed, signs in or confirms; no email is sent |
+| `DELETE /api/auth/invitations` | Owner cancels `{email}` |
 | `PATCH /api/auth/members` | Owner changes `{account_id,role}`; `role:null` removes membership |
+| `GET /api/auth/account/export` | The account, its memberships, and every table's rows for each workspace it owns; sealed store tokens are excluded and file contents are listed by size (`content_bytes`) |
+| `DELETE /api/auth/account` | `{password,confirm:"DELETE"}`; refused while a shared workspace would lose its last owner |
 
-Passwords contain 12–128 characters and use salted scrypt hashes. Registration can be disabled. Email verification and automated password recovery are absent; the last owner cannot be removed or demoted.
+Passwords contain 12–128 characters and use salted scrypt hashes. Registration can be disabled, and is refused at startup when email delivery is not configured unless `VC_ACCOUNT_EMAIL_REQUIRED=false` (tests only). Owner and approval actions (`approve`, `manage_members`, `shopify`) require a second factor confirmed within the configured window when `VC_MFA_REQUIRED_PRIVILEGED` is on; a refusal is `403` with `X-MFA-Required: enrol` or `verify`. The last owner cannot be removed or demoted.
+
+Operations endpoints are not in the public schema and each accepts only its own bearer token: `GET /api/ops/status` (`VC_OPS_TOKEN_SHA256`), `POST /api/ops/backups` (`VC_OPS_BACKUP_TOKEN_SHA256`) and `GET /api/ops/erasures` (`VC_OPS_ERASURE_TOKEN_SHA256`). The server stores only SHA-256 digests, and the three must differ.
 
 | Role | Capabilities |
 |---|---|
@@ -48,6 +64,8 @@ Passwords contain 12–128 characters and use salted scrypt hashes. Registration
 | viewer | Read |
 
 Temporary workspaces retain read/edit/draft-approval capabilities. Image, relationship and benchmark review approvals require an identified account as well as approval permission. Protected mutations recheck membership inside the tenant transaction.
+
+Bind each group of protected requests to the selected workspace, require the verified response scope and clear old private UI state when identity/scope changes. A workspace-change409 has structured `detail.code:workspace_changed`; other409 responses can describe stale evidence. Reload identity/current evidence before making another decision. Do not automatically replay an approval, upload, connector request or another mutation after a timeout or scope change; first reconcile its actual outcome.
 
 ## Reading contracts
 
@@ -81,7 +99,7 @@ Citation fields: `passage_id,product_id,product_name,source_id,source_name,sourc
 
 Answers return `{answer,abstained,method,citations,retrieval}`. Method is `extractive_source_quotes` or `unsupported_abstention`. Text quotes retrieved passages with source labels; it is not an open-ended language-model completion. No relevant evidence means abstention. A relevant quote may not answer every part of a question.
 
-Retrieval metadata reports method, model/revision and fallback status. Cached CPU embeddings rank lexical candidates; dense similarity alone cannot authorize an answer. Missing optional cache yields explicit lexical fallback. Exact recognized SKU entities restrict eligible products before embedding, including child variants selected through their parent.
+Retrieval metadata reports method, model/revision and fallback status. Cached CPU embeddings rank lexical candidates; dense similarity alone cannot authorize an answer. A passage is eligible only when it covers at least `VC_LEXICAL_MIN_COVERAGE` of the question's content terms (each term or one of its maintained synonyms in `policy.json`). Missing optional cache yields explicit lexical fallback. Exact recognized SKU entities restrict eligible products before embedding, including child variants selected through their parent.
 
 `POST /api/context` accepts `{query,method,product_id?,sku?,color?,category?,budget_chars?}`. Methods are `keyword`, `dense`, `hybrid`, and deterministic `rerank`; unavailable model-dependent methods return `available:false`. Exact constraints apply before model exposure. The response contains ranked results and a context trace: selected/excluded passage IDs, budget/usage, eligible products, authority, snapshot hash, request constraints and cache key. This inspector is distinct from the legacy answer route.
 
@@ -156,3 +174,9 @@ Errors use `{"detail":...}`; FastAPI validation details may be structured. Handl
 `GET /api/healthz` reports process liveness; `GET /api/version` reports configured API metadata. `GET /api/readyz` checks database, restricted runtime role/RLS and truthful retrieval status. Keyword fallback can be ready. Readiness alone does not prove all browser journeys work.
 
 Local module: `vericommerce_core.main:app`; commands/configuration are in [setup](SETUP.md) and [configuration](CONFIGURATION.md). The OpenAPI schema and behavioral tests are authoritative if a prose example becomes stale.
+
+## Candidate Ask client lifecycle
+
+The Ask enhancement retains the existing `POST /api/answers` body/response and authorization contract. Follow-ups issue a fresh request with a visibly selected, currently authorized single citation product; no previous answer is supplied as authority. At most six question/scope entries live only in page memory, with no old answer/citation history. Each query still reaches this server.
+
+Stop waiting cancels the client wait for this read-only endpoint and fences its associated snapshot refresh. It does not promise server computation stopped, undo a mutation or cancel a durable job. A current identity/workspace mismatch or observed access loss clears private UI before ordinary recovery. There is no new chat, administrator tool or autonomous-write endpoint. Local candidate tests passed; final deployment and hosted evidence are recorded separately in [release verification](RELEASE-VERIFICATION.md).

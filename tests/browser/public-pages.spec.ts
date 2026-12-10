@@ -30,7 +30,10 @@ test('pricing is honest, contact links are real and legal pages cite official so
   await expect(page).toHaveURL(/\/contact$/);
   await expect(page.locator('.contact-email')).toHaveAttribute('href', /^mailto:muhammadzahidulislam2222@gmail.com\?subject=/);
   await expect(page.locator('.contact-channels > a')).toHaveCount(3);
-  await expect(page.locator('form')).toHaveCount(0);
+  // No data-collecting forms. The only form is the browser-local help search, which posts nowhere.
+  await expect(page.locator('form:not([role="search"])')).toHaveCount(0);
+  await expect(page.locator('form[role="search"]')).toHaveCount(1);
+  await expect(page.locator('form[role="search"][action], form[role="search"][method]')).toHaveCount(0);
   for (const path of ['/legal/us', '/legal/eu']) {
     await page.goto(path);
     await expect(page.locator('.page-references a').first()).toHaveAttribute('href', /^https:\/\//);

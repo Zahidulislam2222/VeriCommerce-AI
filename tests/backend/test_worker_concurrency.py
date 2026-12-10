@@ -48,8 +48,12 @@ def test_expired_claim_cannot_duplicate_newer_workers_draft(
                 "UPDATE jobs SET lease_until=now()-interval '1 second' WHERE tenant_id=%s AND id=%s",
                 (tenant_id, identity),
             )
-        assert jobs.process_one(settings)
-        completed = client.get(f"/api/jobs/{identity}").json()["job"]
+        # The worker visits sessions in rotation; keep it going (bounded) until it reaches this one.
+        for _ in range(100):
+            jobs.process_one(settings)
+            completed = client.get(f"/api/jobs/{identity}").json()["job"]
+            if completed["status"] != "running":
+                break
         assert completed["status"] == "succeeded" and completed["attempts"] == 2
         resume.set()
         assert stale_worker.result(timeout=10)

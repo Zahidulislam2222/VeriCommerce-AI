@@ -7,6 +7,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+# Existing public input-contract maxima, shared with document extraction.
+CLAIM_VALUE_MAX_CHARS = 500
+CLAIM_PASSAGE_MAX_CHARS = 4000
+
 CatalogId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$")]
 ShortText = Annotated[str, StringConstraints(min_length=1, max_length=200, strip_whitespace=True)]
 
@@ -28,14 +32,15 @@ class EvidencePolicy(StrictModel):
     abstention: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
     draft_heading: ShortText
     stop_words: list[ShortText] = Field(max_length=10000)
+    weak_terms: list[ShortText] = Field(default_factory=list, max_length=1000)
     query_expansions: dict[ShortText, list[ShortText]]
 
 
 class ClaimInput(StrictModel):
     label: ShortText
-    value: Annotated[str, StringConstraints(min_length=1, max_length=500)]
+    value: Annotated[str, StringConstraints(min_length=1, max_length=CLAIM_VALUE_MAX_CHARS)]
     sourceId: CatalogId
-    passage: Annotated[str, StringConstraints(min_length=1, max_length=4000)]
+    passage: Annotated[str, StringConstraints(min_length=1, max_length=CLAIM_PASSAGE_MAX_CHARS)]
     page: Annotated[str, StringConstraints(min_length=1, max_length=40)]
 
 
@@ -89,3 +94,13 @@ class SearchInput(StrictModel):
 class DraftInput(StrictModel):
     product_id: CatalogId
     kind: Literal["description", "faq"] = "description"
+
+
+class AnswerFeedback(BaseModel):
+    """A rating of one answer: a digest of the shown answer, never the question or answer text."""
+
+    model_config = ConfigDict(extra="forbid")
+    rating: Literal[-1, 1]
+    reason: Literal["helpful", "not_relevant", "missing_answer", "wrong_citation", "unclear", "other"]
+    answer_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    method: str = Field(min_length=1, max_length=40, pattern=r"^[a-z_]+$")

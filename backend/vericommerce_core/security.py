@@ -80,6 +80,10 @@ def require_capability(capability: str) -> Callable[[Request], str]:
     return dependency
 
 
+# Capabilities that change what is published or who has access.
+PRIVILEGED_CAPABILITIES = frozenset({"approve", "manage_members", "shopify"})
+
+
 @contextmanager
 def authorized_transaction(request: Request, tenant_id: str, capability: str) -> Iterator[Connection]:
     """Serialize permission revocation with every protected workspace mutation."""
@@ -89,13 +93,20 @@ def authorized_transaction(request: Request, tenant_id: str, capability: str) ->
         account_token = request.cookies.get(settings.account_cookie_name, "")
         if account_token:
             row = db.execute(
-                "SELECT m.role FROM account_sessions s JOIN memberships m ON m.account_id=s.account_id "
+                "SELECT m.role,s.mfa_verified_at,EXISTS(SELECT 1 FROM account_mfa f WHERE "
+                "f.account_id=s.account_id AND f.enabled_at IS NOT NULL) AS mfa_enabled "
+                "FROM account_sessions s JOIN memberships m ON m.account_id=s.account_id "
                 "AND m.tenant_id=s.active_tenant_id WHERE s.token_hash=%s AND s.expires_at>now() "
                 "AND s.active_tenant_id=%s",
                 (token_hash(account_token), tenant_id),
             ).fetchone()
+            if row and row["mfa_enabled"] and row["mfa_verified_at"] is None:
+                row = None  # password accepted, second factor still pending
             if not row or capability not in accounts.CAPABILITIES.get(row["role"], []):
                 raise HTTPException(403, "Current workspace membership lacks the required permission")
+            if capability in PRIVILEGED_CAPABILITIES:
+                # Approvals and owner actions need a second factor confirmed within the step-up window.
+                accounts.require_recent_mfa(dict(row), settings)
         else:
             token = request.cookies.get(settings.cookie_name, "")
             row = db.execute(

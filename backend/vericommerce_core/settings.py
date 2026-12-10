@@ -6,11 +6,13 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .models import CLAIM_PASSAGE_MAX_CHARS
 
 
 class Settings(BaseSettings):
@@ -34,10 +36,13 @@ class Settings(BaseSettings):
     max_drafts: int = Field(default=100, ge=1, le=1000)
     max_jobs: int = Field(default=200, ge=1, le=1000)
     max_audit_events: int = Field(default=1000, ge=10, le=10000)
+    audit_page_size: int = Field(default=50, ge=1, le=1000)
     max_evaluations: int = Field(default=20, ge=1, le=100)
     search_limit: int = Field(default=5, ge=1, le=20)
     max_search_limit: int = Field(default=10, ge=1, le=20)
     lexical_min_score: float = Field(default=0.01, ge=0, le=1)
+    # Share of question terms a passage must match before it can support an answer.
+    lexical_min_coverage: float = Field(default=0.5, ge=0, le=1)
     rrf_constant: int = Field(default=60, ge=1, le=100)
     dense_min_similarity: float = Field(default=0.35, ge=-1, le=1)
     db_connect_timeout_seconds: int = Field(default=5, ge=1, le=30)
@@ -65,13 +70,53 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8081, ge=1024, le=65535)
     api_version: str = Field(default="0.2.0", pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
+    release_id: str = Field(default="local", pattern=r"^[a-z0-9][a-z0-9.-]{0,63}$")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # One token per operations purpose: reading status, recording backups, reading erasures.
+    ops_token_sha256: SecretStr | None = None
+    ops_backup_token_sha256: SecretStr | None = None
+    ops_erasure_token_sha256: SecretStr | None = None
+    db_lock_timeout_ms: int = Field(default=5000, ge=100, le=60000)
+    db_idle_in_transaction_timeout_ms: int = Field(default=60000, ge=1000, le=600000)
+    assistant_enabled: bool = True
+    answer_requests_per_minute: int = Field(default=30, ge=1, le=600)
+    embedding_query_timeout_seconds: float = Field(default=5.0, ge=0.5, le=30)
+    feedback_retention_days: int = Field(default=180, ge=1, le=730)
+    feedback_max_per_tenant: int = Field(default=5000, ge=10, le=100000)
+    idempotency_retention_hours: int = Field(default=24, ge=1, le=168)
+    erasure_page_size: int = Field(default=1000, ge=10, le=10000)
+    public_base_url: str | None = None
+    smtp_enabled: bool = False
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_starttls: bool = True
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_sender: str | None = None
+    smtp_sender_name: str = "VeriCommerce AI"
+    smtp_timeout_seconds: float = Field(default=10.0, ge=1, le=60)
+    email_token_ttl_minutes: int = Field(default=60, ge=5, le=1440)
+    password_reset_ttl_minutes: int = Field(default=30, ge=5, le=240)
+    email_sends_per_hour: int = Field(default=5, ge=1, le=100)
+    mfa_issuer: str = Field(default="VeriCommerce AI", min_length=1, max_length=64)
+    mfa_encryption_key: SecretStr | None = None
+    email_templates_path: Path = Path(__file__).resolve().parents[1] / "data" / "email.json"
+    account_link_path: str = Field(default="/engine", pattern=r"^/[a-z0-9/-]{0,60}$")
+    mfa_required_privileged: bool = True
+    mfa_step_up_seconds: int = Field(default=900, ge=60, le=43200)
+    mfa_attempts_per_hour: int = Field(default=10, ge=3, le=100)
+    mfa_period_seconds: int = Field(default=30, ge=15, le=60)
+    mfa_window_steps: int = Field(default=1, ge=0, le=2)
 
     registration_enabled: bool = True
+    # Registration without email delivery reveals which addresses exist; only development opts out.
+    account_email_required: bool = True
     account_cookie_name: str = "vc_account"
     account_session_ttl_seconds: int = Field(default=43200, ge=60, le=604800)
     account_attempts_per_hour: int = Field(default=20, ge=1, le=1000)
     account_max_tenants: int = Field(default=10, ge=1, le=100)
     account_max_members: int = Field(default=50, ge=1, le=500)
+    member_invitations_per_hour: int = Field(default=20, ge=1, le=500)
     account_max_accounts: int = Field(default=1000, ge=1, le=10000)
     account_max_sessions: int = Field(default=10, ge=1, le=50)
     password_scrypt_n: int = Field(default=131072, ge=131072, le=262144)
@@ -88,6 +133,9 @@ class Settings(BaseSettings):
     parser_memory_bytes: int = Field(default=536870912, ge=134217728, le=1073741824)
     parser_max_text_chars: int = Field(default=100000, ge=1024, le=1000000)
     parser_max_result_bytes: int = Field(default=4194304, ge=1024, le=16777216)
+    document_chunk_chars: int = Field(
+        default=CLAIM_PASSAGE_MAX_CHARS, ge=1, le=CLAIM_PASSAGE_MAX_CHARS
+    )
     context_max_chars: int = Field(default=12000, ge=1000, le=50000)
     context_max_passages: int = Field(default=10, ge=1, le=100)
     max_relations: int = Field(default=1000, ge=1, le=10000)
@@ -125,8 +173,28 @@ class Settings(BaseSettings):
     shopify_refresh_margin_seconds: int = Field(default=60, ge=0, le=300)
     shopify_query_path: Path = Path(__file__).resolve().parents[1] / "data" / "shopify_graphql.json"
 
+    def mfa_key_list(self) -> list[str]:
+        """`VC_MFA_ENCRYPTION_KEY` as keys, newest first; the one parser for every caller."""
+        if self.mfa_encryption_key is None:
+            return []
+        keys = [key.strip() for key in self.mfa_encryption_key.get_secret_value().split(",")]
+        if any(not key for key in keys):
+            raise ValueError("VC_MFA_ENCRYPTION_KEY must list one or more keys without blanks")
+        return keys
+
     @model_validator(mode="after")
     def validate_configuration(self) -> Settings:
+        # An empty value in a dotenv file means "not configured", not an empty secret.
+        for name in (
+            "mfa_encryption_key", "ops_token_sha256", "ops_backup_token_sha256", "ops_erasure_token_sha256",
+            "smtp_password",
+        ):
+            value = getattr(self, name)
+            if value is not None and not value.get_secret_value():
+                setattr(self, name, None)
+        for name in ("public_base_url", "smtp_host", "smtp_username", "smtp_sender"):
+            if getattr(self, name) == "":
+                setattr(self, name, None)
         if self.password_scrypt_n & (self.password_scrypt_n - 1):
             raise ValueError("Password scrypt N must be a power of two")
         if self.shopify_enabled:
@@ -175,6 +243,43 @@ class Settings(BaseSettings):
                 raise ValueError("Embedding revision must be a full immutable commit hash")
         if self.search_limit > self.max_search_limit:
             raise ValueError("Default search limit exceeds configured maximum")
+        email_fields = (self.smtp_host, self.smtp_username, self.smtp_password, self.smtp_sender)
+        if self.smtp_enabled and not all((*email_fields, self.public_base_url)):
+            raise ValueError("Enabled email requires SMTP host, credentials, sender and public base URL")
+        if self.public_base_url:
+            parsed = urlsplit(self.public_base_url)
+            origin = f"{parsed.scheme}://{parsed.netloc}"
+            if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "testserver"}:
+                raise ValueError("Public base URL must use HTTPS")
+            if parsed.path not in {"", "/"} or parsed.query or origin not in self.allowed_origins:
+                raise ValueError("Public base URL must be an allowed origin without a path")
+        if self.registration_enabled and self.account_email_required and not self.smtp_enabled:
+            raise ValueError(
+                "Registration needs email delivery (VC_SMTP_ENABLED); development may set "
+                "VC_ACCOUNT_EMAIL_REQUIRED=false"
+            )
+        if self.mfa_required_privileged and self.mfa_encryption_key is None:
+            raise ValueError(
+                "Required two-step verification needs VC_MFA_ENCRYPTION_KEY; development may set "
+                "VC_MFA_REQUIRED_PRIVILEGED=false"
+            )
+        if self.db_idle_in_transaction_timeout_ms <= self.shopify_operation_timeout_seconds * 1000:
+            raise ValueError(
+                "Idle-in-transaction timeout must exceed the Shopify operation budget, because a "
+                "single-use refresh-token rotation runs inside a transaction"
+            )
+        if self.mfa_encryption_key is not None:
+            from cryptography.fernet import Fernet
+
+            # A comma-separated list (newest first) during a key rotation; each must be valid.
+            for key in self.mfa_key_list():
+                Fernet(key.encode())
+        digests = [self.ops_token_sha256, self.ops_backup_token_sha256, self.ops_erasure_token_sha256]
+        token_digests = [value.get_secret_value() for value in digests if value is not None]
+        if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in token_digests):
+            raise ValueError("Operations tokens must be configured as lowercase SHA-256 hex digests")
+        if len(set(token_digests)) != len(token_digests):
+            raise ValueError("Each operations purpose needs its own token")
         if self.worker_tenant_batch < self.max_active_sessions:
             raise ValueError("Worker tenant batch must cover all allowed active sessions")
         return self

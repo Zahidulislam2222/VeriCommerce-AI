@@ -32,10 +32,20 @@ Hosted workflow configuration and a green hosted run are different evidence. Loc
 
 | Configured workflow/job | Scope |
 |---|---|
-| `quality` / `application` | Real PostgreSQL and CPU-model checks, backend/infrastructure tests, frontend types/lint/domain/build, lock/license checks and Chrome journeys against API/worker |
+| `quality` / `application` | Real PostgreSQL and CPU-model checks, backend/infrastructure tests, frontend types/lint/domain/build, lock/license checks, strict runtime-lock advisory lookup and Chrome journeys against API/worker |
 | `security` / `secret-and-code` | Full-history Gitleaks, Bandit and official Semgrep security-audit rules |
 
 Both target standard Ubuntu24.04 runners with read-only repository contents permission, public-repository guards, and push-to-main/pull-request/manual triggers. There is no deployment, paid API, cache upload or artifact upload step. The quality job explicitly sets `VITE_HERO_VIDEO=true` for full media/reduced-motion tests instead of assuming a developer’s ignored local `.env` exists. Action references and scanner inputs are pinned in the workflows. A hosted success claim still requires an actual run URL and matching commit.
+
+The browser job serves the already-built production artifact and retains the configured same-origin API proxy. This matters for request-count contracts: development React StrictMode intentionally replays initial effects, while the deployed production runtime does not. An isolated comparison reproduced the four earlier development-only count failures and passed the same unchanged cases with production serving. Keep StrictMode, exact security assertions and no-skip/no-retry gates; test the artifact that will be released. [React StrictMode](https://react.dev/reference/react/StrictMode), [Vite production serving and proxy configuration](https://vite.dev/config/preview-options.html#preview-proxy).
+
+The CI-only auditor is pinned separately from runtime dependencies. Its configured gate is:
+
+```sh
+python -m pip_audit -r backend/build-requirements.lock -r backend/requirements.lock --require-hashes --disable-pip --strict --progress-spinner off
+```
+
+The current candidate audits the build-tool lock and complete 45-pin runtime lock, not only direct dependencies. Strict mode fails on unauditable/skipped packages; known findings fail the job. There are no ignored advisories, automatic fixes, retries or continuation on audit failure. An unavailable feed is a missing gate, not clean evidence. The preserved old lock failed and the patched lock passed locally; new hosted [quality](https://github.com/Zahidulislam2222/VeriCommerce-AI/actions/runs/39091537288) and [security](https://github.com/Zahidulislam2222/VeriCommerce-AI/actions/runs/39091540015) execution on source `26b955` both passed. The quality logs confirm the strict full-runtime advisory step, 143 backend/infrastructure, 11 Node and 80 browser checks with zero skips or browser retries. Current npm production and Python audits are point-in-time checks, not continuous monitoring. [PyPA pip-audit](https://github.com/pypa/pip-audit).
 
 Use minimal repository permissions, pinned verified actions/dependencies, separate untrusted pull-request checks from privileged deployment, and no production secrets in forked jobs. Protect release environments and prefer short-lived workload identity when introducing cloud automation. Never interpolate untrusted PR text into shell code. GitHub recommends least privilege and protecting against untrusted-code execution: [secure workflow use](https://docs.github.com/en/actions/reference/security/secure-use).
 
@@ -48,3 +58,15 @@ Frontend rollback changes only the scoped web artifact/pointer after drift check
 For corrupted/incompatible data, preserve the primary and restore independently; compare schema, all-table payload hashes, runtime grants and RLS. Reapply deletion records before exposure. Record what was actually restored versus what was only tested in regressions. See [operations](OPERATIONS.md).
 
 Public release reports contain sanitized counts and outcomes. Deployment access, server paths, private addresses, secrets and full incident narrative remain private.
+
+## Additional release assurance boundaries
+
+Runtime package auditing, application static analysis and local/live artifact hashes cover different risks from container OS/base-image/IaC scanning and SBOM/provenance/signature verification. The actual exact-release 02 assessment has image findings: two critical/61 high rows plus lower severities, including six inherited-pip findings outside the 45-pin runtime lock. Trivy parsed four public Terraform JSON roots; its public configuration scan reported three low items. Checkov completed 180 passes/four generic ARG-pin/health warnings and did not parse Terraform JSON. Raw results and scope limitations remain recorded, with actual resolved deployment state separate from source scanning. A local CycloneDX 1.7 SBOM has 152 components; embedded unsigned SLSA v1 provenance and the OCI hash chain were verified, while signer authentication and independent reproducibility remain unverified. The maintained-base/pip remediation and any release 03 gates need their own actual results; do not infer those passed from the 45-pin Python audit. [Release readiness](RELEASE-READINESS.md) records evidence, gaps, ownership and any required risk decision. A signature policy, scanner installation or CI expansion is a separately reviewed change, not implied by this document.
+
+## Candidate build-tool boundary
+
+`backend/build-requirements.lock` is the sole hash-pinned installer owner. Both Docker builds and both CI workflows consume it; the strict candidate audit covers this build lock and the 45-pin runtime lock together. Both images install runtime dependencies, run the dependency consistency check, uninstall the build installer and remove only the standard-library `ensurepip` directory. Installer/module/distribution/entrypoint absence requires inspection of the actual resulting image. The dated `26b955` hosted result above audited only its runtime lock; it is not evidence that the new two-lock pipeline executed remotely.
+
+For a separate cloud image, stage only the explicit public whitelist using `python -m infra.cloud.cli package-container <new-staging-directory>`, then build that directory with its staged Dockerfile and the digest from central typed deployment configuration. Do not send the whole checkout as a Docker build context. Final maintained-base, system-package, installer-absence, vulnerability/SBOM, native, actual public and hosted results remain source/release-specific gates.
+
+The candidate two-lock pipeline has now executed successfully on exact source `a82ab55`: [quality](https://github.com/Zahidulislam2222/VeriCommerce-AI/actions/runs/39095824584) and [security](https://github.com/Zahidulislam2222/VeriCommerce-AI/actions/runs/39095828848) passed. Logs confirm the strict build-tool/runtime advisory step, 155 backend/infrastructure, 17 Node and 102 browser checks with zero skips/browser retries. These source-job results do not establish a new deployment, native image inventory, system-package scan or public latency.

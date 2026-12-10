@@ -337,7 +337,8 @@
             "Opaque HttpOnly session cookies, with tenant-scoped access.",
             "PostgreSQL row-level isolation and a restricted runtime database role.",
             "Request, storage and job limits; no live-store publishing capability.",
-            "Current-source checks before approval and export."
+            "Current-source checks before approval and export.",
+            "A content security policy that loads scripts, fonts and data only from this site and blocks framing and plugins. Inline styles are still allowed for animation."
           ]
         },
         {

@@ -1,0 +1,9 @@
+{
+  "description": "Alert thresholds for the scheduled external status check. A breach fails the workflow run, which notifies the repository owner by GitHub's failure email. Change values here, not in code.",
+  "request_timeout_seconds": 15,
+  "readiness_required": "ready",
+  "worker_heartbeat_max_age_seconds": 180,
+  "queue_oldest_max_age_seconds": 900,
+  "failed_jobs_24h_max": 10,
+  "backup_max_age_seconds": 108000
+}

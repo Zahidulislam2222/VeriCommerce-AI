@@ -190,7 +190,7 @@ def encrypted(settings: Settings, tenant: str, shop: str, tokens: dict[str, Any]
 
 
 def access_token(db: Connection, row: dict[str, Any], settings: Settings, client: ShopifyClient) -> str:
-    """Caller holds the tenant lock and connection row lock during token rotation."""
+    """Caller holds the connection row lock (not the workspace lock) during token rotation."""
     try:
         saved = json.loads(cipher(settings).decrypt(row["encrypted_tokens"].encode()))
         if saved["tenant_id"] != str(row["tenant_id"]) or saved["shop"] != row["shop"]:

@@ -4,6 +4,13 @@
 repos:
   - repo: local
     hooks:
+      - id: hook-tool-versions
+        name: hook tools match CI pins (gitleaks, semgrep, bandit)
+        entry: bash infra/ci/hook_versions.sh .tools/security/bin/python
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: gitleaks-staged
         name: gitleaks (secrets in staged diff)
         entry: gitleaks git --pre-commit --staged --redact --no-banner --verbose

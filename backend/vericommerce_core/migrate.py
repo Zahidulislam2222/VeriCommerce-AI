@@ -56,6 +56,9 @@ def migrate(settings: Settings) -> None:
             db.execute(content)
             db.execute("INSERT INTO schema_migrations(name,sha256) VALUES(%s,%s)", (path.name, digest))
         db.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(username)))
+        db.execute(
+            sql.SQL("GRANT EXECUTE ON FUNCTION ops_job_summary() TO {}").format(sql.Identifier(username))
+        )
         for table in (*GLOBAL_TABLES, *TENANT_TABLES):
             db.execute(
                 sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON {} TO {}").format(

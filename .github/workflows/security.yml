@@ -1,5 +1,6 @@
 # Adapted from the owner's existing security-ci.yml template.
-# No paid API reviewer, third-party hosted scan account, cache or artifact uploads.
+# No paid API reviewer, third-party hosted scan account or cache. The only upload is the
+# CycloneDX software bill of materials, kept as a short-lived workflow artifact.
 name: security
 on:
   push:
@@ -30,6 +31,7 @@ jobs:
       - name: Install pinned open-source scanners
         run: |
           mkdir -p .cache/security
+          python -m pip install --require-hashes --only-binary=:all: --no-deps -r backend/build-requirements.lock
           python infra/ci/checks.py bandit-requirement > .cache/security/bandit.txt
           python -m pip install -r .github/security-requirements.txt -r .cache/security/bandit.txt
           curl --fail --silent --show-error --location "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o .cache/security/gitleaks.tar.gz
@@ -42,3 +44,49 @@ jobs:
       - name: Scan official security-audit rules
         run: semgrep scan --error --config p/security-audit --metrics=off --disable-version-check src backend infra .github
       # Optional contextual AI review remains disabled: it requires a paid model API.
+  supply-chain:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TRIVY_VERSION: 0.77.0
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Audit locked npm dependencies
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=low
+      - name: Install pinned Trivy
+        run: |
+          mkdir -p .cache/security .cache/sbom
+          curl --fail --silent --show-error --location "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o .cache/security/trivy.tar.gz
+          echo "$TRIVY_SHA256  .cache/security/trivy.tar.gz" | sha256sum --check
+          tar -xzf .cache/security/trivy.tar.gz -C .cache/security trivy
+      - name: Scan container and infrastructure-as-code configuration
+        run: |
+          for target in infra/core infra/cloud; do
+            .cache/security/trivy config --quiet --disable-telemetry --skip-version-check --exit-code 1 --severity HIGH,CRITICAL "$target"
+          done
+      - name: Build the application image as the deployment operator does
+        run: |
+          bash infra/ci/image_context.sh .cache/image
+          docker build --build-arg "PYTHON_IMAGE=$(jq -r .python_image infra/core/deployment.example.json)" -t vericommerce-ci:scan .cache/image
+      - name: Fail on fixable high or critical image vulnerabilities
+        run: .cache/security/trivy image --quiet --disable-telemetry --skip-version-check --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 vericommerce-ci:scan
+      - name: Generate CycloneDX bills of materials
+        run: |
+          .cache/security/trivy image --quiet --disable-telemetry --skip-version-check --format cyclonedx --output .cache/sbom/image.cdx.json vericommerce-ci:scan
+          .cache/security/trivy fs --quiet --disable-telemetry --skip-version-check --skip-dirs node_modules --skip-dirs .cache --format cyclonedx --output .cache/sbom/source.cdx.json .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: .cache/sbom/
+          retention-days: 30
+          if-no-files-found: error
