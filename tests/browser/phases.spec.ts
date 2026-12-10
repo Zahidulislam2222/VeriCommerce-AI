@@ -417,3 +417,20 @@ test('contract new recovery codes replace lost ones after a current code', async
   await security.getByRole('button', { name: 'New recovery codes' }).click();
   await expect(page.getByRole('list', { name: 'Recovery codes' })).toContainText(fresh[0]);
 });
+
+test('contract signing out removes one-time recovery codes from the page', async ({ page }) => {
+  await mock(page);
+  await page.route('**/api/auth/mfa/enroll', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/test' }) }));
+  await page.route('**/api/auth/mfa/activate', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...account(), recovery_codes: Array.from({ length: 10 }, (_, i) => `vwxy${i + 2}-zabc${i + 2}`) }) }));
+  await open(page, 'account');
+  const security = page.locator('section', { has: page.getByRole('heading', { name: 'Sign-in security' }) });
+  await security.getByLabel('Current password').first().fill('not-a-real-password');
+  await security.getByRole('button', { name: 'Turn on two-step verification' }).click();
+  await security.getByLabel('6-digit code').fill('123456');
+  await security.getByRole('button', { name: 'Turn on', exact: true }).click();
+  const list = page.getByRole('list', { name: 'Recovery codes' });
+  await expect(list.getByRole('listitem')).toHaveCount(10);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).first().click();
+  await expect(list).toHaveCount(0);
+  await expect(page.getByText('vwxy2-zabc2')).toHaveCount(0);
+});

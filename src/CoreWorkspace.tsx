@@ -144,8 +144,8 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
     if (isCurrent()) installSnapshot(data);
   }, [installSnapshot]);
   const connect = useCallback(async () => {
-    // Reconnecting keeps one-time codes: they show only to their owner once identity reloads.
-    clearQuestions(); identityOwner.current = '';
+    // Refresh drops one-time codes: they may have been replaced in another tab. New ones can be made.
+    clearQuestions(); identityOwner.current = ''; setRecovery(null);
     setLoading(true); setError(''); setAnswer(null); setSnapshot(null); setDialog(null); setCatalog(''); setQuery(''); setScope(''); setJob(null);
     try { await refresh(); } catch (caught) { setError(caught instanceof Error ? caught.message : copy.errors.connection); }
     finally { setLoading(false); }

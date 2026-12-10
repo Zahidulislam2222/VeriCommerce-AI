@@ -41,5 +41,13 @@
     "How loud is the Forma One volume?",
     "What is the lamp's battery life?"
   ],
-  "note": "Rule: coverage of at least half the searchable content terms (with policy synonyms); products scoped only by full name, SKU or explicit product_id. Measured 2026-12-10: supported answered 7/10; unsupported declined 13/17; cross-product questions declined 5/6. Misses listed with reasons; the test fails if one silently changes."
+  "note": "Rule: coverage of at least half the searchable content terms (with policy synonyms); products scoped only by full name, SKU or explicit product_id. Measured 2026-12-10: supported answered 7/10; unsupported declined 13/17; cross-product questions declined 5/6. Misses listed with reasons; the test fails if one silently changes.",
+  "cross_product": [
+    "How tall and wide is the bottle?",
+    "What is the width of the headphones?",
+    "How much liquid does the lamp hold?",
+    "Can the headphones be used in the rain?",
+    "Can the serum be used in the rain?",
+    "What is the lamp's battery life?"
+  ]
 }

@@ -55,6 +55,9 @@ def test_development_questions_answer_or_abstain_as_documented(client: Any, sett
                 if correct == (question in CASES["known_misses"]):
                     wrong.append(question)
     assert not wrong, wrong
+    # Recorded structure: every miss and cross-product question is one of the listed questions.
+    listed = set(CASES["supported"]) | set(CASES["unsupported"])
+    assert set(CASES["known_misses"]) <= listed and set(CASES["cross_product"]) <= set(CASES["unsupported"])
 
 
 def test_weak_terms_still_count_when_they_are_the_whole_question(settings: Any) -> None:
