@@ -100,10 +100,10 @@ def create_draft(
 
 def process_one(settings: Settings) -> bool:
     with transaction(settings) as db:
+        # Only workspaces with work to do (migration 009), least recently visited first.
         tenants = db.execute(
-            "SELECT tenant_id FROM demo_sessions WHERE expires_at>now() "
-            "ORDER BY last_worker_scan_at NULLS FIRST,created_at,tenant_id LIMIT %s",
-            (settings.worker_tenant_batch,),
+            "SELECT tenant_id FROM worker_ready_tenants(%s,%s)",
+            (settings.worker_tenant_batch, settings.worker_max_attempts),
         ).fetchall()
     for tenant in tenants:
         tenant_id = str(tenant["tenant_id"])
