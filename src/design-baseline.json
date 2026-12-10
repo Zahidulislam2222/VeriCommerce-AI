@@ -1,0 +1,25 @@
+{
+  "description": "Design-debt ratchet measured 2026-12-10 (gate G15). Counts may only fall: new CSS must use tokens from src/styles.css :root and text of at least --text-min. Lower a number in the same change that removes the debt.",
+  "files": {
+    "src/core/phase.css": {
+      "text_below_min": 8,
+      "raw_colours_outside_tokens": 11
+    },
+    "src/core/styles.css": {
+      "text_below_min": 74,
+      "raw_colours_outside_tokens": 56
+    },
+    "src/public-navigation.css": {
+      "text_below_min": 9,
+      "raw_colours_outside_tokens": 2
+    },
+    "src/public-pages.css": {
+      "text_below_min": 29,
+      "raw_colours_outside_tokens": 11
+    },
+    "src/styles.css": {
+      "text_below_min": 272,
+      "raw_colours_outside_tokens": 95
+    }
+  }
+}

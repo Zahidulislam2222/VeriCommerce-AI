@@ -29,3 +29,19 @@ The public research roadmap describes future model work. The engine's measured c
 Changing identity/workspace clears prior private data, answers and dialogs before loading the new scope. Expected-workspace headers and response identity checks reject late responses; product/source request generations prevent a delayed result appearing under a different selection. Readiness, errors, unavailable methods, configured-but-disconnected stores and blocked structured data remain explicit UI states. A closed approval dialog does not itself mean the refreshed approval state has arrived.
 
 Copy and labels live in maintained JSON; route/limit/protocol ownership is centralized in typed configuration. A maintained-copy regression discovers all JSON data files so new panels do not silently escape language checks. Responsive gates include narrow layouts, maximum schema-valid text, native controls and long evidence identifiers.
+
+## Design tokens and the debt ratchet
+
+Colour, type, spacing, radius and font tokens are defined once, in the first
+`:root` block of `src/styles.css`. New styles use those custom properties
+(`var(--wine)`, `var(--space-4)`, `var(--text-min)`) rather than raw values.
+
+Readable text must be at least `--text-min` (12px). As measured on
+2026-12-10, older stylesheets still hold 392 smaller sizes and 175 raw
+colour values. Many of these are inside decorative miniature product
+illustrations, but some are readable labels. `src/design-baseline.json`
+records those counts per file, and `tests/design-tokens.test.mjs` fails if
+any file gains more. Reducing the debt means lowering the matching number in
+the same change. Replacing the remaining small sizes is a visual redesign
+with page-by-page review. It is scheduled with the Phase 10 interface pass
+and is not done yet.
