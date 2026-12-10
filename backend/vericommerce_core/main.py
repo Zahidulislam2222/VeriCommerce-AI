@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -18,10 +19,11 @@ from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
 from . import account_repository as accounts
-from . import account_routes, repository, shopify_routes
+from . import account_routes, idempotency, repository, shopify_routes
 from .database import TENANT_TABLES, check_runtime_role, tenant_lock, transaction
 from .jobs import enqueue, job_output
 from .models import CatalogInput, DraftInput, EmptyBody, SearchInput
+from .observability import RequestContext, configure_logging, log
 from .retrieval import RetrievalEngine
 from .security import RequestGuards, authenticated_tenant, authorized_transaction, rate_limit, token_hash
 from .settings import Settings, get_settings
@@ -32,6 +34,7 @@ Tenant = Annotated[str, Depends(authenticated_tenant)]
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or get_settings()
+    configure_logging(config, "api")
     engine = RetrievalEngine(config)
 
     @asynccontextmanager
@@ -50,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = config
     app.state.engine = engine
     app.add_middleware(RequestGuards, settings=config)
+    app.add_middleware(RequestContext)
     account_routes.install(app, config)
     shopify_routes.install(app, config)
     from .phase_routes import router
@@ -57,7 +61,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
 
     @app.exception_handler(psycopg.Error)
-    async def database_error(_: Request, __: psycopg.Error) -> JSONResponse:
+    async def database_error(_: Request, error: psycopg.Error) -> JSONResponse:
+        log(logging.ERROR, "database.error", error_class=type(error).__name__, sqlstate=error.sqlstate)
         return JSONResponse({"detail": "Evidence database is temporarily unavailable"}, 503)
 
     @app.get("/api/healthz")
@@ -205,12 +210,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         if any(connector_owned_id(identifier) for identifier in identifiers):
             raise HTTPException(422, "Manual imports cannot overwrite connector-owned identities")
+        key = idempotency.requested_key(request)
+        payload = body.model_dump(mode="json")
+        request_hash = idempotency.fingerprint("ingestions", payload)
         with authorized_transaction(request, tenant_id, "edit") as db:
-            return {"job": enqueue(db, tenant_id, "ingest", body.model_dump(mode="json"), config)}
+            stored = idempotency.replay(db, tenant_id, key, "ingestions", request_hash, config)
+            if stored is not None:
+                return stored
+            result = {"job": enqueue(db, tenant_id, "ingest", payload, config)}
+            return idempotency.remember(db, tenant_id, key, "ingestions", request_hash, 202, result)
 
     @app.post("/api/drafts", status_code=202)
     def draft(body: DraftInput, request: Request, tenant_id: Tenant) -> dict[str, Any]:
+        key = idempotency.requested_key(request)
+        request_hash = idempotency.fingerprint("drafts", body.model_dump(mode="json"))
         with authorized_transaction(request, tenant_id, "edit") as db:
+            stored = idempotency.replay(db, tenant_id, key, "drafts", request_hash, config)
+            if stored is not None:
+                return stored
             if (
                 db.execute(
                     "SELECT 1 FROM products WHERE tenant_id=%s AND id=%s", (tenant_id, body.product_id)
@@ -218,7 +235,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 is None
             ):
                 raise HTTPException(404, "Product not found")
-            return {"job": enqueue(db, tenant_id, "draft", body.model_dump(), config)}
+            result = {"job": enqueue(db, tenant_id, "draft", body.model_dump(), config)}
+            return idempotency.remember(db, tenant_id, key, "drafts", request_hash, 202, result)
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: UUID, tenant_id: Tenant) -> dict[str, Any]:

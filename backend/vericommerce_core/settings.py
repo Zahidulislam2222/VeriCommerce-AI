@@ -6,7 +6,7 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
@@ -68,6 +68,36 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8081, ge=1024, le=65535)
     api_version: str = Field(default="0.2.0", pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
+    release_id: str = Field(default="local", pattern=r"^[a-z0-9][a-z0-9.-]{0,63}$")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    ops_token_sha256: SecretStr | None = None
+    db_lock_timeout_ms: int = Field(default=5000, ge=100, le=60000)
+    db_idle_in_transaction_timeout_ms: int = Field(default=30000, ge=1000, le=600000)
+    assistant_enabled: bool = True
+    answer_requests_per_minute: int = Field(default=30, ge=1, le=600)
+    embedding_query_timeout_seconds: float = Field(default=5.0, ge=0.5, le=30)
+    feedback_retention_days: int = Field(default=180, ge=1, le=730)
+    feedback_max_per_tenant: int = Field(default=5000, ge=10, le=100000)
+    idempotency_retention_hours: int = Field(default=24, ge=1, le=168)
+    public_base_url: str | None = None
+    smtp_enabled: bool = False
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_starttls: bool = True
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_sender: str | None = None
+    smtp_sender_name: str = "VeriCommerce AI"
+    smtp_timeout_seconds: float = Field(default=10.0, ge=1, le=60)
+    email_token_ttl_minutes: int = Field(default=60, ge=5, le=1440)
+    password_reset_ttl_minutes: int = Field(default=30, ge=5, le=240)
+    email_sends_per_hour: int = Field(default=5, ge=1, le=100)
+    mfa_issuer: str = Field(default="VeriCommerce AI", min_length=1, max_length=64)
+    mfa_required_privileged: bool = True
+    mfa_step_up_seconds: int = Field(default=900, ge=60, le=43200)
+    mfa_attempts_per_hour: int = Field(default=10, ge=3, le=100)
+    mfa_period_seconds: int = Field(default=30, ge=15, le=60)
+    mfa_window_steps: int = Field(default=1, ge=0, le=2)
 
     registration_enabled: bool = True
     account_cookie_name: str = "vc_account"
@@ -181,6 +211,20 @@ class Settings(BaseSettings):
                 raise ValueError("Embedding revision must be a full immutable commit hash")
         if self.search_limit > self.max_search_limit:
             raise ValueError("Default search limit exceeds configured maximum")
+        email_fields = (self.smtp_host, self.smtp_username, self.smtp_password, self.smtp_sender)
+        if self.smtp_enabled and not all((*email_fields, self.public_base_url)):
+            raise ValueError("Enabled email requires SMTP host, credentials, sender and public base URL")
+        if self.public_base_url:
+            parsed = urlsplit(self.public_base_url)
+            origin = f"{parsed.scheme}://{parsed.netloc}"
+            if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "testserver"}:
+                raise ValueError("Public base URL must use HTTPS")
+            if parsed.path not in {"", "/"} or parsed.query or origin not in self.allowed_origins:
+                raise ValueError("Public base URL must be an allowed origin without a path")
+        if self.ops_token_sha256 is not None and not re.fullmatch(
+            r"[0-9a-f]{64}", self.ops_token_sha256.get_secret_value()
+        ):
+            raise ValueError("Operations token must be configured as a lowercase SHA-256 hex digest")
         if self.worker_tenant_batch < self.max_active_sessions:
             raise ValueError("Worker tenant batch must cover all allowed active sessions")
         return self

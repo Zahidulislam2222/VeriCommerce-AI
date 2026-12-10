@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from typing import Any
 
 import numpy as np
@@ -110,20 +111,27 @@ class RetrievalEngine:
         if not allowed_ids:
             return {"method": self.status()["method"], "results": [], "retrieval": self.status()}
         scores = dict(lexical)
-        if self.model is not None:
-            with self.lock:
+        method = self.status()["method"]
+        deadline = time.monotonic() + self.settings.embedding_query_timeout_seconds
+        query_vector = None
+        wait = self.settings.embedding_query_timeout_seconds
+        if self.model is not None and self.lock.acquire(timeout=wait):
+            try:
                 missing = [
                     p
                     for p in passages
                     if p["embedding"] is None or p["embedding_revision"] != self.settings.embedding_revision
                 ]
-                if missing:
-                    vectors = list(
-                        self.model.embed(
-                            [p["text"] for p in missing], batch_size=self.settings.embedding_batch_size
-                        )
-                    )
-                    for passage, vector in zip(missing, vectors, strict=True):
+                size = self.settings.embedding_batch_size
+                complete = True
+                for offset in range(0, len(missing), size):
+                    # Bounded per request: unfinished passages are embedded by later requests.
+                    if time.monotonic() >= deadline:
+                        complete = False
+                        break
+                    batch = missing[offset : offset + size]
+                    vectors = list(self.model.embed([p["text"] for p in batch], batch_size=size))
+                    for passage, vector in zip(batch, vectors, strict=True):
                         passage["embedding"] = vector.tolist()
                         db.execute(
                             "UPDATE passages SET embedding=%s,embedding_revision=%s "
@@ -135,7 +143,15 @@ class RetrievalEngine:
                                 passage["passage_id"],
                             ),
                         )
-                query_vector = np.array(next(iter(self.model.query_embed(request.query))), dtype=np.float32)
+                if complete and time.monotonic() < deadline:
+                    query_vector = np.array(
+                        next(iter(self.model.query_embed(request.query))), dtype=np.float32
+                    )
+            finally:
+                self.lock.release()
+        if self.model is not None and query_vector is None:
+            method = "lexical_deadline_fallback"
+        if query_vector is not None:
             dense = []
             for passage in passages:
                 vector = np.array(passage["embedding"], dtype=np.float32)
@@ -151,7 +167,7 @@ class RetrievalEngine:
         by_id = {str(p["passage_id"]): p for p in passages}
         ranked = sorted(scores, key=lambda identity: (-scores[identity], identity))[:limit]
         return {
-            "method": self.status()["method"],
+            "method": method,
             "results": [{**citation(by_id[identity]), "score": scores[identity]} for identity in ranked],
             "retrieval": self.status(),
         }

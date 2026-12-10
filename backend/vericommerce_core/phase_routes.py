@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from . import idempotency
 from .account_repository import account_identity
 from .benchmark import dataset, reviewed_dataset, run_benchmark, save_review
 from .context import select_context
@@ -206,7 +207,12 @@ def intelligence(product_id: str, request: Request, tenant_id: Read) -> dict[str
 @router.post("/relations")
 def relation(body: RelationInput, request: Request, tenant_id: Edit) -> dict[str, Any]:
     settings = request.app.state.settings
+    key = idempotency.requested_key(request)
+    request_hash = idempotency.fingerprint("relations", body.model_dump(mode="json"))
     with authorized_transaction(request, tenant_id, "edit") as db:
+        stored = idempotency.replay(db, tenant_id, key, "relations", request_hash, settings)
+        if stored is not None:
+            return stored
         tenant_lock(db, tenant_id)
         passages = [
             p
@@ -239,7 +245,8 @@ def relation(body: RelationInput, request: Request, tenant_id: Edit) -> dict[str
             (tenant_id, identity, body.subject_id, body.predicate, body.object_id, body.revision_id),
         ).fetchone()
         audit(db, tenant_id, "relation.candidate", identity, settings)
-        return {"relation": {k: v for k, v in dict(row or {}).items() if k != "tenant_id"}}
+        result = {"relation": {k: v for k, v in dict(row or {}).items() if k != "tenant_id"}}
+        return idempotency.remember(db, tenant_id, key, "relations", request_hash, 200, result)
 
 
 @router.post("/relations/{relation_id}/approve")

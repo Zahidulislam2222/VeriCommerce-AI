@@ -34,6 +34,8 @@ TENANT_TABLES = (
     "product_tombstones",
     "benchmark_runs",
     "benchmark_reviews",
+    "idempotency_keys",
+    "assistant_feedback",
 )
 GLOBAL_TABLES = (
     "demo_sessions",
@@ -43,6 +45,10 @@ GLOBAL_TABLES = (
     "account_sessions",
     "shopify_bindings",
     "shopify_oauth_states",
+    "ops_backups",
+    "email_tokens",
+    "account_mfa",
+    "erasure_log",
 )
 
 
@@ -54,7 +60,13 @@ def transaction(settings: Settings, tenant_id: str | None = None) -> Iterator[Co
         connect_timeout=settings.db_connect_timeout_seconds,
     ) as connection:
         connection.execute(
-            "SELECT set_config('statement_timeout', %s, true)", (str(settings.db_statement_timeout_ms),)
+            "SELECT set_config('statement_timeout', %s, true),set_config('lock_timeout', %s, true),"
+            "set_config('idle_in_transaction_session_timeout', %s, true)",
+            (
+                str(settings.db_statement_timeout_ms),
+                str(settings.db_lock_timeout_ms),
+                str(settings.db_idle_in_transaction_timeout_ms),
+            ),
         )
         if tenant_id is not None:
             connection.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))

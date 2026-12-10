@@ -89,6 +89,8 @@ def test_only_accepted_backend_and_applied_migration_ship() -> None:
         "context",
         "intelligence",
         "benchmark",
+        "observability",
+        "idempotency",
     }
     assert {p.stem for p in PACKAGE.glob("*.py")} == accepted
     migrations = ROOT / "backend/migrations"
@@ -99,6 +101,7 @@ def test_only_accepted_backend_and_applied_migration_ship() -> None:
         "004_worker_fairness.sql",
         "005_initial_catalog_upload.sql",
         "006_product_retirement.sql",
+        "007_operational_baseline.sql",
     }
     # Applied-schema bytes are a release compatibility invariant, never rewritten.
     expected = "5c95f26d721215903d4b9e2ef2c41df3e3c785c3a7fe0216ef9cc7ff03483dac"
