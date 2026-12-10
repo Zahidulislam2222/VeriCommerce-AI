@@ -1,7 +1,7 @@
 import type { Evidence, CoreDraft } from './types';
 export type TenantRole = 'owner' | 'reviewer' | 'editor' | 'viewer';
 export interface Membership { tenant_id: string; name: string; role: TenantRole }
-export interface AccountState { authenticated: boolean; user?: { id: string; email: string }; memberships: Membership[]; active_tenant_id?: string; capabilities: string[] }
+export interface AccountState { authenticated: boolean; user?: { id?: string; email: string }; memberships: Membership[]; active_tenant_id?: string; capabilities: string[]; mfa_pending?: boolean; email_verified?: boolean; mfa?: { enabled: boolean; recent: boolean } }
 export interface TeamMember { account_id: string; email: string; role: TenantRole }
 export interface PlatformCapabilities { uploads: { max_bytes: number; media_types: string[]; csv_columns: string[] }; retrieval: { methods: string[]; context_max_chars: number }; benchmark: { review_status: string } }
 export interface SourceVersion { revision_id: string; metadata: Record<string, unknown>; content_hash: string; created_at: string; current: boolean; passages: { passage_id: string; label: string; value: string; text: string; page: string }[] }

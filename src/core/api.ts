@@ -16,6 +16,18 @@ let workspaceScope: string | undefined;
 export function setWorkspaceScope(scope?: string) { workspaceScope = scope; }
 export function getWorkspaceScope() { return workspaceScope; }
 
+/** Specific, actionable wording for size limits, rate limits and server faults. */
+export function statusMessage(response: Pick<Response, 'status' | 'headers'>, detail: string | null): string {
+  const retry = response.headers.get('Retry-After');
+  if (response.status === 429) {
+    const wait = retry && /^\d{1,5}$/.test(retry) ? ` ${coreContent.errors.retryAfter.replace('{seconds}', retry)}` : '';
+    return (detail ?? coreContent.errors.request) + wait;
+  }
+  if (response.status === 413) return detail ?? coreContent.errors.tooLarge;
+  if (response.status >= 500) return detail ?? coreContent.errors.server;
+  return detail ?? coreContent.errors.request;
+}
+
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const unscoped = path === appConfig.core.paths.session || path === appConfig.core.phasePaths.capabilities ||
     (path.startsWith(`${appConfig.core.phasePaths.auth}/`) && path !== `${appConfig.core.phasePaths.auth}/members`);
@@ -35,7 +47,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     if (!response.ok) {
       const detail = data && typeof data === 'object' && 'detail' in data ? data.detail : null;
       if (detail && typeof detail === 'object' && 'code' in detail && detail.code === 'workspace_changed') throw new WorkspaceScopeError();
-      throw new CoreError(typeof detail === 'string' ? detail : coreContent.errors.request, response.status);
+      throw new CoreError(statusMessage(response, typeof detail === 'string' ? detail : null), response.status);
     }
     if (callerSignal?.aborted) throw new CoreRequestStopped();
     if (controller.signal.aborted) throw new CoreError(coreContent.errors.timeout);

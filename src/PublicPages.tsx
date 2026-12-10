@@ -5,6 +5,7 @@ import { PublicFooter, PublicHeader } from './PublicNavigation';
 import { appConfig } from './config';
 import data from './data/public-pages.json';
 import './public-pages.css';
+import { PublicHelp } from './help/PublicHelp';
 
 type Section = { id: string; title: string; body?: string[]; items?: string[] };
 type Page = {
@@ -98,6 +99,7 @@ export default function PublicPage({ path }: { path: string }) {
       {page.kind === 'docs' && <section className="docs-related" aria-label={data.labels.related}>{data.docsLinks.map((link) => <a href={link.href} key={link.href}><FileText size={18} strokeWidth={1.3} aria-hidden="true" /><span>{link.label}</span><Arrow /></a>)}</section>}
       <div className="page-action-status" role="status" aria-live="polite">{notice}</div>
       {!legal && page.kind !== 'contact' && <section className="page-closing"><p className="eyebrow">{data.labels.nextStep}</p><h2>{data.labels.closingFirst}<br /><em>{data.labels.closingSecond}</em></h2><a className="button" href={page.kind === 'pricing' ? '/engine' : '/contact'}>{page.kind === 'pricing' ? data.labels.explore : data.labels.contact}<Arrow /></a></section>}
+      <PublicHelp />
     </main><PublicFooter />
   </>;
 }

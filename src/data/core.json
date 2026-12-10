@@ -135,7 +135,10 @@
     "job": "The job failed. Check the input and try again.",
     "jobTimeout": "This job is still pending. Its work is stored on the server; refresh to inspect the result before retrying.",
     "json": "Enter valid JSON before importing.",
-    "importSize": "This catalog exceeds the client upload limit. Split it into smaller permitted catalogs."
+    "importSize": "This catalog exceeds the client upload limit. Split it into smaller permitted catalogs.",
+    "server": "The server hit a problem. Your saved data is preserved; try again shortly.",
+    "tooLarge": "This request is larger than the server accepts. Reduce its size and try again.",
+    "retryAfter": "Try again in {seconds} seconds."
   },
   "assistant": {
     "title": "AI assistance for product evidence",
@@ -182,6 +185,35 @@
     "review": "Inspect source consistency",
     "unknownNext": "Try a documented detail, choose the intended product, inspect or add permitted evidence, or contact the operator.",
     "historyScopeMissing": "Product no longer available",
-    "historyHint": "Choose a question to edit, then search current evidence again."
+    "historyHint": "Choose a question to edit, then search current evidence again.",
+    "feedbackTitle": "Was this answer useful?",
+    "helpful": "Useful",
+    "notHelpful": "Not useful",
+    "reasonLabel": "What was wrong?",
+    "reasons": [
+      {
+        "id": "not_relevant",
+        "label": "Quotes are not relevant"
+      },
+      {
+        "id": "missing_answer",
+        "label": "It did not answer the question"
+      },
+      {
+        "id": "wrong_citation",
+        "label": "A citation points to the wrong source"
+      },
+      {
+        "id": "unclear",
+        "label": "Hard to understand"
+      },
+      {
+        "id": "other",
+        "label": "Something else"
+      }
+    ],
+    "sendFeedback": "Send feedback",
+    "feedbackThanks": "Thank you. Only your rating and a fingerprint of this answer were stored, not the question or answer text.",
+    "switchedOff": "The answer assistant is switched off right now. Search, evidence and review still work."
   }
 }

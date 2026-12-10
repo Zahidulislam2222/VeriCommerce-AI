@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { appConfig } from '../config';
 import copy from '../data/phase-workspace.json';
+import { AccountSecurity, PendingSecondFactor } from './AccountSecurity';
 import { post, request } from './api';
 import type { AccountState, StoreStatus, TeamMember, TenantRole } from './phase-types';
 
@@ -10,6 +11,11 @@ export function AccountPanel({ account, workspaceAvailable = true, busy, run, on
   const [password, setPassword] = useState('');
   const [tenantName, setTenantName] = useState('');
   const [register, setRegister] = useState(false);
+  // Email links carry single-use tokens in the fragment, which never reaches a server log.
+  const [link] = useState(() => /^#(verify|reset)=([A-Za-z0-9_-]{16,128})$/.exec(window.location.hash));
+  const [mode, setMode] = useState<'signin' | 'forgot' | 'resend' | 'reset'>(link?.[1] === 'reset' ? 'reset' : 'signin');
+  const [resetToken, setResetToken] = useState(link?.[1] === 'reset' ? link[2] : '');
+  const [notice, setNotice] = useState('');
   const [members, setMembers] = useState<TeamMember[] | null>(null);
   const [memberEmail, setMemberEmail] = useState('');
   const [role, setRole] = useState<TenantRole>('viewer');
@@ -17,6 +23,17 @@ export function AccountPanel({ account, workspaceAvailable = true, busy, run, on
   const auth = appConfig.core.phasePaths.auth;
   const loadMembers = async () => setMembers((await request<{ members: TeamMember[] }>(`${auth}/members`)).members);
   const canManage = account.capabilities.includes('manage_members');
+  useEffect(() => {
+    if (!link) return;
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (link[1] !== 'verify') return;
+    let active = true;
+    void post(`${appConfig.core.phasePaths.auth}/verify`, { token: link[2] })
+      .then(() => { if (active) setNotice(copy.account.verified); })
+      .catch(() => { if (active) setNotice(copy.account.verifyFailed); });
+    return () => { active = false; };
+  }, [link]);
+  if (account.mfa_pending) return <div className="phase-stack"><PendingSecondFactor busy={busy} run={run} onIdentityChange={onIdentityChange} /></div>;
   async function changeMember(member: TeamMember, nextRole: TenantRole | null) {
     const action = () => request(`${auth}/members`, { method: 'PATCH', body: JSON.stringify({ account_id: member.account_id, role: nextRole }) });
     if (member.account_id === account.user?.id) await onIdentityChange(action);
@@ -28,13 +45,23 @@ export function AccountPanel({ account, workspaceAvailable = true, busy, run, on
         <label>{copy.account.selectTenant}<select value={account.active_tenant_id || ''} disabled={busy} onChange={(event) => run(async () => { await onIdentityChange(() => post(appConfig.core.phasePaths.tenantSelect, { tenant_id: event.target.value })); setMembers(null); })}><option value="" disabled>{copy.common.select}</option>{account.memberships.map((member) => <option key={member.tenant_id} value={member.tenant_id}>{member.name} · {member.role}</option>)}</select></label>
         <button className="button button-outline" disabled={busy} onClick={() => run(async () => { await onIdentityChange(() => post(`${auth}/logout`, {})); setMembers(null); })}>{copy.account.logout}</button>
         <form onSubmit={(event) => { event.preventDefault(); run(async () => { await onIdentityChange(() => post(`${auth}/tenants`, { name: tenantName })); setTenantName(''); setMembers(null); }); }}><label>{copy.account.tenantName}<input required value={tenantName} maxLength={appConfig.core.textMaxLength} onChange={(event) => setTenantName(event.target.value)} /></label><button className="button" disabled={busy || !tenantName.trim()}>{copy.account.createTenant}</button></form>
-      </> : <form onSubmit={(event) => { event.preventDefault(); run(async () => { const secret = password; setPassword(''); await onIdentityChange(() => post(`${auth}/${register ? 'register' : 'login'}`, { email, password: secret, ...(register ? { tenant_name: tenantName } : {}) })); }); }}>
+      </> : mode === 'reset' ? <form onSubmit={(event) => { event.preventDefault(); run(async () => { const secret = password; setPassword(''); await post(`${auth}/password/reset`, { token: resetToken, password: secret }); setResetToken(''); setMode('signin'); setNotice(copy.account.resetDone); }); }}>
+        <h3>{copy.account.resetTitle}</h3>
+        <label>{copy.account.newPassword}<input type="password" autoComplete="new-password" required minLength={appConfig.core.passwordMinLength} maxLength={appConfig.core.passwordMaxLength} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+        <div className="phase-actions"><button className="button" disabled={busy}>{copy.account.resetSubmit}</button><button type="button" className="text-link" disabled={busy} onClick={() => { setMode('signin'); setResetToken(''); }}>{copy.account.back}</button></div>
+      </form> : mode !== 'signin' ? <form onSubmit={(event) => { event.preventDefault(); run(async () => { await post(`${auth}/${mode === 'forgot' ? 'password/forgot' : 'verify/resend'}`, { email }); setMode('signin'); setNotice(copy.account.checkEmail); }); }}>
+        <h3>{mode === 'forgot' ? copy.account.forgot : copy.account.resend}</h3>
+        <label>{copy.account.email}<input type="email" autoComplete="username" required maxLength={appConfig.core.emailMaxLength} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <div className="phase-actions"><button className="button" disabled={busy}>{copy.account.sendLink}</button><button type="button" className="text-link" disabled={busy} onClick={() => setMode('signin')}>{copy.account.back}</button></div>
+      </form> : <form onSubmit={(event) => { event.preventDefault(); run(async () => { const secret = password; setPassword(''); await onIdentityChange(async () => { const result = await post<{ status?: string }>(`${auth}/${register ? 'register' : 'login'}`, { email, password: secret, ...(register ? { tenant_name: tenantName } : {}) }); if (result?.status === 'check_email') { setRegister(false); setNotice(copy.account.checkEmail); } return result; }); }); }}>
         <label>{copy.account.email}<input type="email" autoComplete="username" required maxLength={appConfig.core.emailMaxLength} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
         <label>{copy.account.password}<input type="password" autoComplete={register ? 'new-password' : 'current-password'} required minLength={register ? appConfig.core.passwordMinLength : undefined} maxLength={appConfig.core.passwordMaxLength} value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="account-password-hint" /></label><p id="account-password-hint">{copy.account.passwordHint}</p>
         {register && <label>{copy.account.tenantName}<input required maxLength={appConfig.core.workspaceNameMaxLength} value={tenantName} onChange={(event) => setTenantName(event.target.value)} /></label>}
-        <div className="phase-actions"><button className="button" disabled={busy}>{register ? copy.account.signup : copy.account.signin}</button><button type="button" className="text-link" disabled={busy} onClick={() => { setRegister(!register); setPassword(''); }}>{register ? copy.account.signin : copy.account.signup}</button></div>
+        <div className="phase-actions"><button className="button" disabled={busy}>{register ? copy.account.signup : copy.account.signin}</button><button type="button" className="text-link" disabled={busy} onClick={() => { setRegister(!register); setPassword(''); }}>{register ? copy.account.signin : copy.account.signup}</button>{!register && <><button type="button" className="text-link" disabled={busy} onClick={() => { setMode('forgot'); setPassword(''); }}>{copy.account.forgot}</button><button type="button" className="text-link" disabled={busy} onClick={() => { setMode('resend'); setPassword(''); }}>{copy.account.resend}</button></>}</div>
       </form>}
+      {notice && <p role="status">{notice}</p>}
     </section>
+    {account.authenticated && <AccountSecurity account={account} busy={busy} run={run} onIdentityChange={onIdentityChange} />}
     {account.authenticated && <section className="phase-card"><h2>{copy.account.members}</h2>{canManage ? <>
       <button className="button button-outline" disabled={busy} onClick={() => run(loadMembers)}>{copy.common.refresh}</button>
       {members?.map((member) => <form key={member.account_id} className="phase-member" onSubmit={(event) => { event.preventDefault(); run(async () => { await changeMember(member, memberRoles[member.account_id] || member.role); }); }}><span>{member.email}</span><label>{copy.account.role}<select value={memberRoles[member.account_id] || member.role} onChange={(event) => setMemberRoles({ ...memberRoles, [member.account_id]: event.target.value as TenantRole })}>{copy.account.roles.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button className="button button-outline" disabled={busy}>{copy.common.save}</button><button type="button" className="text-link" disabled={busy} onClick={() => run(async () => { await changeMember(member, null); })}>{copy.account.removeMember}</button></form>)}

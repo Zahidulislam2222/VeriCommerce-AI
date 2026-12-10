@@ -1,0 +1,150 @@
+{
+  "title": "Ask about VeriCommerce AI",
+  "identity": "Automated help. Answers are quotations from these public pages, with a link to each source. It cannot see any account or workspace, and it does not use an AI model.",
+  "label": "Your question",
+  "placeholder": "For example: how do I delete my data?",
+  "ask": "Search the help",
+  "clear": "Clear",
+  "resultsTitle": "From the public pages",
+  "open": "Open this section",
+  "noMatch": "No public page answers that clearly. Rather than guess, the help stops here.",
+  "contact": "Ask a person through the contact page",
+  "settings": {
+    "maxResults": 2,
+    "minScore": 2.2,
+    "minCoverage": 0.6,
+    "excerptChars": 320,
+    "stopwords": [
+      "a",
+      "an",
+      "and",
+      "are",
+      "as",
+      "at",
+      "be",
+      "by",
+      "can",
+      "could",
+      "do",
+      "does",
+      "for",
+      "from",
+      "how",
+      "i",
+      "if",
+      "in",
+      "into",
+      "is",
+      "it",
+      "its",
+      "me",
+      "my",
+      "of",
+      "on",
+      "or",
+      "our",
+      "should",
+      "so",
+      "that",
+      "the",
+      "their",
+      "there",
+      "this",
+      "to",
+      "us",
+      "was",
+      "we",
+      "what",
+      "when",
+      "where",
+      "which",
+      "who",
+      "why",
+      "will",
+      "with",
+      "would",
+      "you",
+      "your",
+      "about",
+      "any",
+      "get",
+      "using",
+      "vericommerce",
+      "ai",
+      "am",
+      "also",
+      "just",
+      "please",
+      "tell",
+      "still",
+      "need",
+      "needed",
+      "before",
+      "make",
+      "turn",
+      "off",
+      "built",
+      "want",
+      "like",
+      "way",
+      "really"
+    ],
+    "synonyms": {
+      "keep": [
+        "retain",
+        "retention",
+        "store"
+      ],
+      "cost": [
+        "price",
+        "pricing",
+        "plan",
+        "free"
+      ],
+      "price": [
+        "pricing",
+        "cost",
+        "plan"
+      ],
+      "delete": [
+        "deletion",
+        "erase",
+        "remove"
+      ],
+      "animation": [
+        "motion",
+        "movement"
+      ],
+      "vulnerability": [
+        "issue",
+        "security",
+        "report"
+      ],
+      "allowed": [
+        "permitted",
+        "permit"
+      ],
+      "bug": [
+        "issue",
+        "problem"
+      ],
+      "contact": [
+        "email",
+        "message"
+      ],
+      "login": [
+        "account",
+        "sign"
+      ],
+      "password": [
+        "account",
+        "credential"
+      ],
+      "project": [
+        "independent",
+        "engineering",
+        "operator"
+      ]
+    }
+  }
+}
