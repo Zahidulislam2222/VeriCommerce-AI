@@ -170,11 +170,15 @@ class RetrievalEngine:
             "retrieval": self.status(),
         }
 
-    def query_vector(self, db: Connection, tenant_id: str, passages: list[dict[str, Any]], query: str) -> Any:
+    def query_vector(
+        self, db: Connection | None, tenant_id: str | None, passages: list[dict[str, Any]], query: str
+    ) -> Any:
         """Embed `query` once every passage in `passages` has a current vector, or return None.
 
-        Bounded by one wait for the model and one deadline. Vectors computed here are stored, so a
-        request that runs out of time leaves less work for the next one instead of repeating it.
+        Bounded by one wait for the model and one deadline. With a database connection, vectors
+        computed here are stored, so a request that runs out of time leaves less work for the next
+        one instead of repeating it; without one (the benchmark's synthetic corpus) they stay on the
+        passage dictionaries.
         """
         if self.model is None:
             return None
@@ -198,10 +202,17 @@ class RetrievalEngine:
                 for passage, vector in zip(batch, vectors, strict=True):
                     passage["embedding"] = vector.tolist()
                     passage["embedding_revision"] = self.settings.embedding_revision
-                    db.execute(
-                        "UPDATE passages SET embedding=%s,embedding_revision=%s WHERE tenant_id=%s AND id=%s",
-                        (vector.tolist(), self.settings.embedding_revision, tenant_id, passage["passage_id"]),
-                    )
+                    if db is not None:
+                        db.execute(
+                            "UPDATE passages SET embedding=%s,embedding_revision=%s "
+                            "WHERE tenant_id=%s AND id=%s",
+                            (
+                                vector.tolist(),
+                                self.settings.embedding_revision,
+                                tenant_id,
+                                passage["passage_id"],
+                            ),
+                        )
             if time.monotonic() >= deadline:
                 return None
             return np.array(next(iter(self.model.query_embed(query))), dtype=np.float32)

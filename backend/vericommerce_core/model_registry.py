@@ -89,7 +89,9 @@ class Registry(Strict):
 
 
 def registry(settings: Settings) -> dict[str, Any]:
-    content: dict[str, Any] = json.loads(settings.model_registry_path.read_text(encoding="utf-8"))
+    content = json.loads(settings.model_registry_path.read_text(encoding="utf-8"))
+    if not isinstance(content, dict):
+        raise ValueError("Model registry must be a JSON object")
     declared = content.pop("hash", None)
     if declared != digest(content):
         raise ValueError("Model registry integrity check failed")

@@ -21,10 +21,13 @@ Only public flags belong in `VITE_` variables. `DEV_API_TARGET` selects the deve
 Create a dedicated empty database through your PostgreSQL administrator tool. With Docker, the image CI uses (PostgreSQL 17, pinned by digest in `infra/core/.env.example`) on a loopback port works; generate the password, do not reuse one:
 
 ```sh
-docker run -d --name vc-dev-pg -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
+umask 077; openssl rand -hex 24 > ~/.vc-dev-pg-password   # keep it: the administrator URL needs it
+docker run -d --name vc-dev-pg -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD="$(cat ~/.vc-dev-pg-password)" \
   postgres@sha256:3645570cccdfa447589da9f57dd740faa29b30938e861289a5574b6ca6b03826
 docker exec vc-dev-pg psql -U postgres -c "CREATE DATABASE vericommerce_dev"
 ```
+
+Put that password in the administrator URL in your protected settings file, never on a command line.
 
  Migration creates/configures the restricted runtime role from its DSN and applies hash-verified SQL migrations. It refuses the same administrator/runtime role and does not create the database itself.
 
@@ -92,7 +95,7 @@ python -m pytest
 python -m bandit -r vericommerce_core
 ```
 
-Backend integration tests read only environment variables (no settings file). They require protected `VC_TEST_ADMIN_DATABASE_URL` and `VC_TEST_DATABASE_URL` values pointing to a dedicated database with the `_test` suffix. The admin role must be a superuser or have BYPASSRLS; the runtime URL must name a different, non-admin role. Neither the `_test` database nor the runtime role needs to exist: the fixture creates the database through the `postgres` maintenance database and the migration creates the role with the URL's password. For example (placeholder passwords):
+Backend integration tests read only environment variables (no settings file). They require protected `VC_TEST_ADMIN_DATABASE_URL` and `VC_TEST_DATABASE_URL` values pointing to a dedicated database with the `_test` suffix. The admin role must be able to create databases and roles, own schema `public` and bypass row security: the container's `postgres` superuser above qualifies, a role with only BYPASSRLS does not. The runtime URL must name a different, non-admin role. Neither the `_test` database nor the runtime role needs to exist: the fixture creates the database through the `postgres` maintenance database and the migration creates the role with the URL's password. For example (placeholder passwords):
 
 ```sh
 export VC_TEST_ADMIN_DATABASE_URL="postgresql://postgres:<admin-password>@127.0.0.1:55432/vericommerce_test"

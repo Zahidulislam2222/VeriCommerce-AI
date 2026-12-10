@@ -114,7 +114,7 @@ class Publisher:
             _tokens[self.shop] = (token, time.monotonic() + lifetime)
             return token
 
-    def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+    def graphql(self, query: str, variables: dict[str, Any], retry_throttled: bool = True) -> dict[str, Any]:
         try:
             result = self.client().request(
                 self.shop,
@@ -122,6 +122,7 @@ class Publisher:
                 {"query": query, "variables": variables},
                 self.token(),
                 versioned=True,
+                retry_throttled=retry_throttled,
             )
         except HTTPException as exc:
             if exc.status_code == 409:
@@ -141,9 +142,15 @@ class Publisher:
         return value
 
     def write(self, remote_id: str, value: str) -> None:
-        """Send one productUpdate. A transport failure leaves the outcome unknown, never 'failed'."""
+        """Send one productUpdate, exactly once per call. A transport failure leaves the outcome unknown,
+        never 'failed'. A throttled write is not resent here: the job's next attempt reads first and
+        re-checks the kill switch before any new request."""
         try:
-            data = self.graphql(self.queries.update, {"product": {"id": remote_id, "descriptionHtml": value}})
+            data = self.graphql(
+                self.queries.update,
+                {"product": {"id": remote_id, "descriptionHtml": value}},
+                retry_throttled=False,
+            )
         except HTTPException as exc:
             if exc.status_code in {403, 409}:
                 raise  # credentials refused before any change could apply

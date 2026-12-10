@@ -184,8 +184,11 @@ def recommendations(body: RecommendationInput, request: Request, tenant_id: Read
     if not settings.recommendations_enabled:
         raise HTTPException(503, "Recommendations are not enabled on this server")
     with transaction(settings, tenant_id) as db:
-        # Its own budget: ranking a whole catalog costs more than an ordinary read.
+        # Its own budget: ranking a whole catalog costs more than an ordinary read. Counted and
+        # committed on its own, so the counter's row lock is not held during ranking and a second
+        # request from the same workspace is not queued behind the first one's embedding work.
         rate_limit(
             db, "recommendations:" + tenant_id, "recommendations", settings.recommendation_requests_per_minute
         )
+    with transaction(settings, tenant_id) as db:
         return recommend(db, tenant_id, body, request.app.state.engine, settings)

@@ -268,8 +268,73 @@ def test_benchmark_measures_actual_keyword_and_marks_dense_unavailable(
 
 
 def test_context_reports_a_busy_model_instead_of_waiting(settings: Any) -> None:
-    """A dense context request stops at the configured deadline when another request holds the model."""
+    """A dense context request stops at the configured deadline when another request holds the model,
+    and the vectors it does compute are stored for later requests."""
     import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import numpy as np
+    import psycopg
+    from fastapi.testclient import TestClient
+    from vericommerce_core.main import create_app
+
+    class StubModel:
+        def __init__(self) -> None:
+            self.embedded = 0
+
+        def embed(self, texts: list[str], batch_size: int = 0) -> Any:
+            self.embedded += len(texts)
+            return [np.array([1.0, 0.0], dtype=np.float32) for _ in texts]
+
+        def query_embed(self, query: str) -> Any:
+            return iter([np.array([1.0, 0.0], dtype=np.float32)])
+
+    configured = settings.model_copy(update={"embedding_query_timeout_seconds": 0.5})
+    with TestClient(
+        create_app(configured), base_url="https://testserver", headers={"Origin": "https://testserver"}
+    ) as client:
+        tenant = client.post("/api/session", json={}).json()["tenant_id"]
+        engine = client.app.state.engine  # type: ignore[attr-defined]
+        stub = StubModel()
+        engine.model = stub
+        try:
+            free = client.post("/api/context", json={"query": "battery life", "method": "dense"}).json()
+            assert free["available"] is True and free["context"]["selected"], free
+            first_pass = stub.embedded
+            again = client.post("/api/context", json={"query": "battery life", "method": "dense"}).json()
+            assert again["available"] is True and stub.embedded == first_pass, "stored vectors are reused"
+            engine.lock.acquire()  # another request is using the model
+            try:
+                with ThreadPoolExecutor(1) as pool:  # a regression fails on the timeout instead of hanging
+                    started = time.monotonic()
+                    future = pool.submit(
+                        client.post, "/api/context", json={"query": "battery life", "method": "hybrid"}
+                    )
+                    busy = future.result(timeout=10).json()
+                    waited = time.monotonic() - started
+                keyword = client.post(
+                    "/api/context", json={"query": "battery life", "method": "keyword"}
+                ).json()
+            finally:
+                engine.lock.release()
+        finally:
+            engine.model = None
+    admin = settings.migration_database_url.get_secret_value()
+    with psycopg.connect(admin) as db:
+        stored = db.execute(
+            "SELECT count(*) FROM passages WHERE tenant_id=%s AND embedding IS NOT NULL", (tenant,)
+        ).fetchone()[0]
+    assert first_pass > 0 and stored == first_pass, (first_pass, stored)
+    assert (
+        busy["available"] is False and busy["reason"] == "deadline" and busy["context"]["selected"] == []
+    ), busy
+    assert waited < 5, f"bounded wait, took {waited:.1f}s"
+    assert keyword["available"] is True and keyword["context"]["selected"], "keyword needs no model"
+
+
+def test_benchmark_reports_a_busy_model_per_method_instead_of_waiting(settings: Any) -> None:
+    """Review finding: POST /api/benchmarks waited for the shared model with no deadline."""
+    from concurrent.futures import ThreadPoolExecutor
 
     import numpy as np
     from fastapi.testclient import TestClient
@@ -282,30 +347,24 @@ def test_context_reports_a_busy_model_instead_of_waiting(settings: Any) -> None:
         def query_embed(self, query: str) -> Any:
             return iter([np.array([1.0, 0.0], dtype=np.float32)])
 
-    configured = settings.model_copy(update={"embedding_query_timeout_seconds": 0.5})
+    configured = settings.model_copy(update={"embedding_query_timeout_seconds": 0.3})
     with TestClient(
         create_app(configured), base_url="https://testserver", headers={"Origin": "https://testserver"}
     ) as client:
         client.post("/api/session", json={})
         engine = client.app.state.engine  # type: ignore[attr-defined]
         engine.model = StubModel()
+        engine.lock.acquire()  # another request is using the model
         try:
-            free = client.post("/api/context", json={"query": "battery life", "method": "dense"}).json()
-            assert free["available"] is True and free["context"]["selected"], free
-            engine.lock.acquire()  # another request is using the model
-            try:
-                started = time.monotonic()
-                busy = client.post("/api/context", json={"query": "battery life", "method": "hybrid"}).json()
-                waited = time.monotonic() - started
-                keyword = client.post(
-                    "/api/context", json={"query": "battery life", "method": "keyword"}
-                ).json()
-            finally:
-                engine.lock.release()
+            with ThreadPoolExecutor(1) as pool:
+                response = pool.submit(client.post, "/api/benchmarks", json={}).result(timeout=20)
         finally:
+            engine.lock.release()
             engine.model = None
-    assert (
-        busy["available"] is False and busy["reason"] == "deadline" and busy["context"]["selected"] == []
-    ), busy
-    assert waited < 5, f"bounded wait, took {waited:.1f}s"
-    assert keyword["available"] is True and keyword["context"]["selected"], "keyword needs no model"
+    assert response.status_code == 200, response.text
+    results = {r["method"]: r for r in response.json()["benchmark"]["results"]}
+    assert results["keyword"]["available"] and results["keyword"]["recall_at_10"] is not None
+    for method in ("dense", "hybrid", "rerank"):
+        report = results[method]
+        assert report["available"] is False and report["reason"] == "deadline", report
+        assert report["recall_at_10"] is None and report["latency_ms_p50"] is None, report

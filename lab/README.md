@@ -47,8 +47,10 @@ seed, configuration, wall time and hardware (`results/*.json`).
 `publish_registry.py` computes the state; it never asserts one. `eligible_for_review` means
 the candidate beat its base on held-out families with no critical regression (for the adapter:
 no increase in answering when it should abstain or call the tool, and no increase in invalid
-JSON). A decision adapter must also beat its comparison model on the challenge set with no more
-critical errors; without a challenge result it stays `unpromoted`. The tuned embedding is also
+JSON). A decision adapter must also clearly beat its comparison model on the challenge set:
+decision accuracy up by at least `promotion_rules.challenge_min_accuracy_gain` in `cards.json`,
+no more critical errors, and no drop in abstaining when the evidence lacks the answer. Without a
+challenge result it stays `unpromoted`. The tuned embedding is also
 scored as a product ranker, and a drop there blocks it. A card with no result is listed as
 not run. `promoted` additionally needs the unchanged held-out assistant evaluation, and the API
 refuses a registry that records it. Failing to improve is a recorded result, not a failure.

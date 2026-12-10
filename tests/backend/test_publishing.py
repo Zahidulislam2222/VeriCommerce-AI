@@ -31,6 +31,9 @@ class FakeStore:
         self.writes: list[str] = []
         self.fail_after_write = 0  # apply the write, then time out (send before acknowledgement)
         self.fail_before_write = 0  # time out without applying
+        self.throttled_writes = 0  # answer the mutation with THROTTLED (not executed)
+        self.on_throttle: Any = None
+        self.mutation_requests = 0
         self.user_errors = False
         self.normalise = False  # store reformats HTML as Shopify may
         self.unauthorised_reads_after_write = 0  # read-back refused (expired or revoked credential)
@@ -117,6 +120,13 @@ class FakeStore:
         expect(
             query.lstrip().startswith("mutation ") and "productUpdate" in query, "only the update mutation"
         )
+        self.mutation_requests += 1
+        if self.throttled_writes:
+            self.throttled_writes -= 1
+            if self.on_throttle is not None:
+                self.on_throttle()
+            errors = [{"message": "Throttled", "extensions": {"code": "THROTTLED"}}]
+            return httpx.Response(200, json={"errors": errors}, headers=version)
         if self.fail_before_write:
             self.fail_before_write -= 1
             raise httpx.ReadTimeout("simulated timeout before apply")
@@ -880,6 +890,36 @@ def test_a_pause_set_after_the_job_started_still_stops_the_write(setup: Any) -> 
         expect(store.writes == [], "nothing was written after the pause")
         expect(record["status"] == "failed" and "paused" in record["error"], str(record))
         expect("nothing was sent" in record["error"], "and the record says so: " + str(record))
+    finally:
+        with transaction(settings) as db:
+            db.execute("UPDATE ops_flags SET enabled=false WHERE name='publishing_paused'")
+
+
+def test_a_throttled_write_is_not_resent_after_a_pause(setup: Any) -> None:
+    """Review finding: the client resent a throttled mutation after backoff with no pause check.
+    A store write is now sent once per attempt; the next attempt re-checks the pause first."""
+    from vericommerce_core import jobs
+    from vericommerce_core.database import transaction
+
+    client, settings, store, tenant = setup
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+
+    def pause() -> None:
+        with transaction(settings) as db:
+            db.execute("UPDATE ops_flags SET enabled=true WHERE name='publishing_paused'")
+
+    store.throttled_writes, store.on_throttle = 3, pause
+    try:
+        expect(jobs.process_one(settings) is True, "the job ran")
+        expect(store.mutation_requests == 1, f"one request per attempt, saw {store.mutation_requests}")
+        drain(settings)
+        record = publication(client, identity)
+        expect(store.mutation_requests == 1 and store.writes == [], "nothing resent after the pause")
+        # The marker was recorded before the throttled request, so the outcome is reported as unknown
+        # for a person to reconcile rather than claimed as "nothing was sent".
+        expect(record["status"] == "unknown" and "paused" in record["error"], str(record))
     finally:
         with transaction(settings) as db:
             db.execute("UPDATE ops_flags SET enabled=false WHERE name='publishing_paused'")

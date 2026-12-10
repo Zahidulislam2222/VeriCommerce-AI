@@ -123,6 +123,10 @@ Required future telemetry: route success/latency, readiness, queue age/attempts/
 
 Review security updates and pinned revisions, rotate credentials, verify disk headroom, rehearse recovery after schema/role changes, and check exports before workspace expiry. Load and failure tests belong on isolated owned environments; public or shared-host stress testing needs separately verified headroom and authorization.
 
+## Schema migrations
+
+Migrations run in one transaction behind an advisory lock, with the configured database lock wait (`VC_DB_LOCK_TIMEOUT_MS`, 5 s by default). An index build such as migration 009's blocks job inserts and updates while it runs. If a long ingestion or upload transaction holds the jobs table, the migration stops at the lock wait and rolls back completely, with nothing recorded in `schema_migrations`. Run it again when the long transaction has finished, or stop the worker first. A migration that reports success has also called both definer functions (`ops_job_summary`, `worker_ready_tenants`) as the runtime role, so an owner that cannot see every workspace fails the migration instead of starving the worker.
+
 ## Second-factor key rotation
 
 `VC_MFA_ENCRYPTION_KEY` seals authenticator secrets and keys the recovery-code digests. To rotate it (for example after suspected exposure):
@@ -136,7 +140,7 @@ Locally tested on 2026-12-10 (`test_mfa_key_rotation_keeps_factors_and_codes_wor
 
 ## Publishing kill switch
 
-Pausing stops every store write that has not been sent yet: the worker reads the flag when a job starts and again in the commit just before the write request. A request already on its way to Shopify cannot be recalled, and pausing does not undo writes already made.
+Pausing stops every store write that has not been sent yet: the worker reads the flag when a job starts and again in the commit just before the write request, and each attempt sends the write at most once (a throttled write is not resent within the attempt). After a pause, a request already on its way to Shopify cannot be recalled; one that was throttled is reported as `unknown`, because the write marker was recorded before it. Pausing does not undo writes already made.
 
 1. Pause: `POST /api/ops/publishing` with `{"paused": true}` and `Authorization: Bearer <publishing token>` (digest in `VC_OPS_PUBLISHING_TOKEN_SHA256`). Confirming new changes is refused; a queued publish ends as `failed` with "Publishing was paused by the operator; nothing was sent", and a queued reversal returns to the status it started from with the same reason. If an earlier attempt may already have written, the change is marked `unknown` for a person to reconcile instead.
 2. Check: `GET /api/ops/status` shows `publishing.paused`.
