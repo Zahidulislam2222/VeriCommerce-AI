@@ -102,6 +102,8 @@ async function fetchScopedSnapshot(context?: SnapshotContext): Promise<Snapshot>
 export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
   const [view, setView] = useState<CoreView>(currentView);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  // Recovery codes are shown once; they live here so identity refreshes and view changes keep them.
+  const [recovery, setRecovery] = useState<{ owner: string; codes: string[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -156,6 +158,12 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
   }, [installSnapshot]);
   useEffect(() => { const listener = () => { const next = currentView(); if (next !== 'ask') clearQuestions(); setView(next); }; window.addEventListener('hashchange', listener); return () => window.removeEventListener('hashchange', listener); }, [clearQuestions]);
   useEffect(() => { document.querySelector<HTMLElement>('#core-main h1')?.focus({ preventScroll: true }); }, [view]);
+  useEffect(() => {
+    if (!recovery) return undefined;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = phaseCopy.account.recoveryLeaveWarning; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [recovery]);
 
   function navigate(next: CoreView) { if (view === 'ask' && next !== 'ask') clearQuestions(); setView(next); window.history.replaceState({}, '', `${appConfig.route.core}#${next}`); window.scrollTo({ top: 0, behavior: 'instant' }); }
   async function perform(label: string, action: () => Promise<void>) {
@@ -176,6 +184,7 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
   }
   async function changeIdentity(action: () => Promise<unknown>) {
     clearQuestions(); identityOwner.current = '';
+    setRecovery(null); // an identity change drops codes; activation sets them again inside its action
     setWorkspaceScope();
     setSnapshot(null); setAnswer(null); setDialog(null); setCatalog(''); setQuery(''); setScope(''); setJob(null); setNotice(''); setLoading(true);
     try { await action(); await refresh(); }
@@ -298,7 +307,7 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
           {view === 'lab' && <><BenchmarkPanel account={snapshot.account} busy={!!busy} run={phaseRun} /><section className="core-evaluation"><button className="button" disabled={!!busy || !canEdit} onClick={() => void perform(copy.evaluating, async () => { await postOnce<Evaluation>(paths.evaluations, {}); await refresh(); })}>{copy.evaluateButton}<FlaskConical size={17} /></button>{latestEvaluation ? <><div className="core-evaluation-summary"><strong>{latestEvaluation.passed}<span> / {latestEvaluation.total}</span></strong><div><h2>{copy.labels.measuredTitle}</h2><p>{copy.labels.recall}: {(latestEvaluation.retrieval_recall_at_k * 100).toFixed(0)}% · {copy.labels.abstention}: {(latestEvaluation.abstention_accuracy * 100).toFixed(0)}%</p><small>{when(latestEvaluation.created_at)} · {latestEvaluation.dataset_version} · {latestEvaluation.method}</small></div></div><div className="core-evaluation-cases">{latestEvaluation.cases.map((item) => <article key={item.id}><span className={item.passed ? 'passed' : 'failed'}>{item.passed ? 'PASS' : 'FAIL'}</span><div><h3>{item.query}</h3><p>{item.actual_abstain ? copy.labels.abstained : `${copy.labels.retrieved}: ${item.retrieved_source_ids.join(', ')}`}</p></div></article>)}</div></> : <p className="core-empty">{copy.evaluationEmpty}</p>}</section></>}
           {view === 'activity' && <><JobsPanel canEdit={canEdit} busy={!!busy} run={phaseRun} refresh={refresh} /><div className="core-activity">{snapshot.events.map((event) => <article key={event.id}><Clock3 size={18} aria-hidden="true" /><div><h2>{event.action.replaceAll('_', ' ')}</h2><p>{event.entity_id}</p></div><time dateTime={event.created_at}>{when(event.created_at)}</time></article>)}{!snapshot.events.length && <p className="core-empty">{copy.emptyActivity}</p>}</div></>}
           </>}
-          {view === 'account' && <AccountPanel account={snapshot.account} workspaceAvailable={!snapshot.workspaceError} busy={!!busy} run={phaseRun} onIdentityChange={changeIdentity} />}
+          {view === 'account' && <AccountPanel account={snapshot.account} workspaceAvailable={!snapshot.workspaceError} busy={!!busy} run={phaseRun} onIdentityChange={changeIdentity} recoveryCodes={recovery && recovery.owner === snapshot.account.user?.id ? recovery.codes : null} onRecoveryCodes={(codes) => { const owner = snapshot.account.user?.id; setRecovery(codes && owner ? { owner, codes } : null); }} />}
           {!snapshot.workspaceError && view === 'connections' && <StorePanel account={snapshot.account} busy={!!busy} run={phaseRun} />}
           {!snapshot.workspaceError && view === 'compare' && <RetrievalPanel products={snapshot.products} capabilities={snapshot.capabilities} busy={!!busy} run={phaseRun} />}
           {!snapshot.workspaceError && view === 'review' && <ReviewPanel products={snapshot.products} account={snapshot.account} busy={!!busy} run={phaseRun} />}

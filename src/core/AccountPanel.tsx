@@ -6,7 +6,7 @@ import { post, postOnce, request } from './api';
 import type { AccountState, MemberInvitation, StoreStatus, TeamMember, TenantRole } from './phase-types';
 
 type Run = (action: () => Promise<void>) => void;
-export function AccountPanel({ account, workspaceAvailable = true, busy, run, onIdentityChange }: { account: AccountState; workspaceAvailable?: boolean; busy: boolean; run: Run; onIdentityChange: (action: () => Promise<unknown>) => Promise<void> }) {
+export function AccountPanel({ account, workspaceAvailable = true, busy, run, onIdentityChange, recoveryCodes, onRecoveryCodes }: { account: AccountState; workspaceAvailable?: boolean; busy: boolean; run: Run; onIdentityChange: (action: () => Promise<unknown>) => Promise<void>; recoveryCodes: string[] | null; onRecoveryCodes: (codes: string[] | null) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [tenantName, setTenantName] = useState('');
@@ -63,7 +63,7 @@ export function AccountPanel({ account, workspaceAvailable = true, busy, run, on
       </form>}
       {notice && <p role="status">{notice}</p>}
     </section>
-    {account.authenticated && <AccountSecurity account={account} busy={busy} run={run} onIdentityChange={onIdentityChange} />}
+    {account.authenticated && <AccountSecurity account={account} busy={busy} run={run} onIdentityChange={onIdentityChange} recoveryCodes={recoveryCodes} onRecoveryCodes={onRecoveryCodes} />}
     {account.authenticated && <section className="phase-card"><h2>{copy.account.members}</h2>{canManage ? <>
       <button className="button button-outline" disabled={busy} onClick={() => run(loadMembers)}>{copy.common.refresh}</button>
       {members?.map((member) => <form key={member.account_id} className="phase-member" onSubmit={(event) => { event.preventDefault(); run(async () => { await changeMember(member, memberRoles[member.account_id] || member.role); }); }}><span>{member.email}</span><label>{copy.account.role}<select value={memberRoles[member.account_id] || member.role} onChange={(event) => setMemberRoles({ ...memberRoles, [member.account_id]: event.target.value as TenantRole })}>{copy.account.roles.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button className="button button-outline" disabled={busy}>{copy.common.save}</button><button type="button" className="text-link" disabled={busy} onClick={() => run(async () => { await changeMember(member, null); })}>{copy.account.removeMember}</button></form>)}

@@ -361,10 +361,13 @@ test('contract recovery codes stay on screen after activation until the user sav
   const list = page.getByRole('list', { name: 'Recovery codes' });
   await expect(list.getByRole('listitem')).toHaveCount(10);
   await expect(list).toContainText(codes[9]);
-  const before = calls.filter((call) => call.path === '/auth/me').length;
+  // Identity was refreshed after activation, and the codes survive a view switch.
+  expect(calls.filter((call) => call.path === '/auth/me').length).toBeGreaterThan(1);
+  await page.goto('/engine#overview');
+  await page.goto('/engine#account');
+  await expect(list.getByRole('listitem')).toHaveCount(10);
   await page.getByRole('button', { name: 'I have saved them' }).click();
   await expect(list).toHaveCount(0);
-  await expect.poll(() => calls.filter((call) => call.path === '/auth/me').length).toBeGreaterThan(before);
 });
 
 test('contract cancelling an invitation carries the selected workspace scope', async ({ page }) => {
