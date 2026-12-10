@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     feedback_retention_days: int = Field(default=180, ge=1, le=730)
     feedback_max_per_tenant: int = Field(default=5000, ge=10, le=100000)
     idempotency_retention_hours: int = Field(default=24, ge=1, le=168)
+    erasure_page_size: int = Field(default=1000, ge=10, le=10000)
     public_base_url: str | None = None
     smtp_enabled: bool = False
     smtp_host: str | None = None
@@ -93,6 +94,9 @@ class Settings(BaseSettings):
     password_reset_ttl_minutes: int = Field(default=30, ge=5, le=240)
     email_sends_per_hour: int = Field(default=5, ge=1, le=100)
     mfa_issuer: str = Field(default="VeriCommerce AI", min_length=1, max_length=64)
+    mfa_encryption_key: SecretStr | None = None
+    email_templates_path: Path = Path(__file__).resolve().parents[1] / "data" / "email.json"
+    account_link_path: str = Field(default="/engine", pattern=r"^/[a-z0-9/-]{0,60}$")
     mfa_required_privileged: bool = True
     mfa_step_up_seconds: int = Field(default=900, ge=60, le=43200)
     mfa_attempts_per_hour: int = Field(default=10, ge=3, le=100)
@@ -163,6 +167,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_configuration(self) -> Settings:
+        # An empty value in a dotenv file means "not configured", not an empty secret.
+        for name in ("mfa_encryption_key", "ops_token_sha256", "smtp_password"):
+            value = getattr(self, name)
+            if value is not None and not value.get_secret_value():
+                setattr(self, name, None)
+        for name in ("public_base_url", "smtp_host", "smtp_username", "smtp_sender"):
+            if getattr(self, name) == "":
+                setattr(self, name, None)
         if self.password_scrypt_n & (self.password_scrypt_n - 1):
             raise ValueError("Password scrypt N must be a power of two")
         if self.shopify_enabled:
@@ -221,6 +233,10 @@ class Settings(BaseSettings):
                 raise ValueError("Public base URL must use HTTPS")
             if parsed.path not in {"", "/"} or parsed.query or origin not in self.allowed_origins:
                 raise ValueError("Public base URL must be an allowed origin without a path")
+        if self.mfa_encryption_key is not None:
+            from cryptography.fernet import Fernet
+
+            Fernet(self.mfa_encryption_key.get_secret_value().encode())
         if self.ops_token_sha256 is not None and not re.fullmatch(
             r"[0-9a-f]{64}", self.ops_token_sha256.get_secret_value()
         ):

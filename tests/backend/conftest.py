@@ -44,6 +44,8 @@ def settings() -> Any:
         session_creations_per_hour=100,
         max_active_sessions=100,
         embedding_enabled=False,
+        # Enforcement has dedicated tests (test_gate_identity.py); older flows predate it.
+        mfa_required_privileged=False,
     )
     migrate(result)
     os.environ["VC_DATABASE_URL"] = runtime_url

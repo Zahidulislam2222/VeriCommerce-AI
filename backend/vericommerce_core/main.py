@@ -19,7 +19,7 @@ from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
 from . import account_repository as accounts
-from . import account_routes, idempotency, operations, repository, shopify_routes
+from . import account_routes, data_rights, idempotency, operations, repository, shopify_routes
 from .database import tenant_lock, transaction
 from .jobs import enqueue, job_output
 from .models import CatalogInput, DraftInput, EmptyBody, SearchInput
@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     account_routes.install(app, config)
     shopify_routes.install(app, config)
     operations.install(app, config, engine)
+    data_rights.install(app, config)
     from .phase_routes import router
 
     app.include_router(router)

@@ -78,6 +78,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     @app.post("/api/shopify/connect")
     def connect(body: ConnectInput, request: Request, response: Response) -> dict[str, str]:
         identity = accounts.require_owner(request)
+        accounts.require_recent_mfa(identity, settings)
         enabled()
         state = secrets.token_urlsafe(32)
         browser = secrets.token_urlsafe(32)
@@ -326,6 +327,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     @app.post("/api/shopify/disconnect")
     def disconnect(_: EmptyBody, request: Request) -> dict[str, str]:
         identity = accounts.require_owner(request)
+        accounts.require_recent_mfa(identity, settings)
         tenant = identity["active_tenant_id"]
         with transaction(settings, tenant) as db:
             accounts.lock_owner(db, identity)
@@ -342,6 +344,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     @app.delete("/api/shopify/data")
     def delete_data(request: Request) -> dict[str, str]:
         identity = accounts.require_owner(request)
+        accounts.require_recent_mfa(identity, settings)
         tenant = identity["active_tenant_id"]
         with transaction(settings, tenant) as db:
             accounts.lock_owner(db, identity)

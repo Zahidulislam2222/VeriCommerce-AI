@@ -108,7 +108,9 @@ def create_session(db: Connection, account_id: str, tenant_id: str | None, setti
     return token
 
 
-def account_identity(request: Request, required: bool = True) -> dict[str, Any] | None:
+def account_identity(
+    request: Request, required: bool = True, allow_mfa_pending: bool = False
+) -> dict[str, Any] | None:
     settings: Settings = request.app.state.settings
     token = request.cookies.get(settings.account_cookie_name, "")
     if not token:
@@ -119,23 +121,45 @@ def account_identity(request: Request, required: bool = True) -> dict[str, Any] 
         raise HTTPException(401, "Account session is invalid")
     with transaction(settings) as db:
         row = db.execute(
-            "SELECT a.id,a.email,s.active_tenant_id,s.token_hash,m.role "
+            "SELECT a.id,a.email,a.email_verified_at,s.active_tenant_id,s.token_hash,s.mfa_verified_at,"
+            "m.role,"
+            "(f.enabled_at IS NOT NULL) AS mfa_enabled "
             "FROM account_sessions s JOIN accounts a ON a.id=s.account_id "
             "LEFT JOIN memberships m ON m.account_id=a.id AND m.tenant_id=s.active_tenant_id "
+            "LEFT JOIN account_mfa f ON f.account_id=a.id "
             "WHERE s.token_hash=%s AND s.expires_at>now()",
             (hashed(token),),
         ).fetchone()
     if row is None:
         raise HTTPException(401, "Account session expired; log in again")
+    pending = bool(row["mfa_enabled"]) and row["mfa_verified_at"] is None
+    if pending and not allow_mfa_pending:
+        raise HTTPException(401, "Enter your two-step verification code to continue")
     return {
         **dict(row),
         "id": str(row["id"]),
         "active_tenant_id": str(row["active_tenant_id"]) if row["active_tenant_id"] else None,
+        "mfa_pending": pending,
     }
 
 
+def require_recent_mfa(identity: dict[str, Any], settings: Settings) -> None:
+    """Owner-level changes need a second factor confirmed within the step-up window."""
+    if not settings.mfa_required_privileged:
+        return
+    if not identity.get("mfa_enabled"):
+        raise HTTPException(
+            403, "Turn on two-step verification to use owner actions", headers={"X-MFA-Required": "enrol"}
+        )
+    verified = identity.get("mfa_verified_at")
+    if verified is None or verified < datetime.now(UTC) - timedelta(seconds=settings.mfa_step_up_seconds):
+        raise HTTPException(
+            403, "Confirm your two-step verification code to continue", headers={"X-MFA-Required": "verify"}
+        )
+
+
 def account_output(request: Request) -> dict[str, Any]:
-    identity = account_identity(request, required=False)
+    identity = account_identity(request, required=False, allow_mfa_pending=True)
     if identity is None:
         return {"authenticated": False, "memberships": [], "capabilities": ["read", "edit", "approve"]}
     settings: Settings = request.app.state.settings
@@ -146,9 +170,21 @@ def account_output(request: Request) -> dict[str, Any]:
             "WHERE m.account_id=%s ORDER BY t.created_at,m.tenant_id",
             (identity["id"],),
         ).fetchall()
+    window = datetime.now(UTC) - timedelta(seconds=settings.mfa_step_up_seconds)
+    recent = identity["mfa_verified_at"] is not None and identity["mfa_verified_at"] >= window
+    if identity["mfa_pending"]:
+        return {
+            "authenticated": False,
+            "mfa_pending": True,
+            "user": {"email": identity["email"]},
+            "memberships": [],
+            "capabilities": [],
+        }
     return {
         "authenticated": True,
         "user": {"id": identity["id"], "email": identity["email"]},
+        "email_verified": identity["email_verified_at"] is not None,
+        "mfa": {"enabled": bool(identity["mfa_enabled"]), "recent": recent},
         "memberships": [{**r, "tenant_id": str(r["tenant_id"])} for r in rows],
         "active_tenant_id": identity["active_tenant_id"],
         "capabilities": CAPABILITIES.get(identity["role"], []),

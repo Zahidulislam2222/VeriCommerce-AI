@@ -91,7 +91,8 @@ def authorized_transaction(request: Request, tenant_id: str, capability: str) ->
             row = db.execute(
                 "SELECT m.role FROM account_sessions s JOIN memberships m ON m.account_id=s.account_id "
                 "AND m.tenant_id=s.active_tenant_id WHERE s.token_hash=%s AND s.expires_at>now() "
-                "AND s.active_tenant_id=%s",
+                "AND s.active_tenant_id=%s AND (s.mfa_verified_at IS NOT NULL OR NOT EXISTS "
+                "(SELECT 1 FROM account_mfa f WHERE f.account_id=s.account_id AND f.enabled_at IS NOT NULL))",
                 (token_hash(account_token), tenant_id),
             ).fetchone()
             if not row or capability not in accounts.CAPABILITIES.get(row["role"], []):

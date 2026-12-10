@@ -92,6 +92,8 @@ def test_only_accepted_backend_and_applied_migration_ship() -> None:
         "observability",
         "idempotency",
         "operations",
+        "identity",
+        "data_rights",
     }
     assert {p.stem for p in PACKAGE.glob("*.py")} == accepted
     migrations = ROOT / "backend/migrations"

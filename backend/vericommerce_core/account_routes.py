@@ -1,7 +1,9 @@
-"""Same-origin account login, selection and owner membership administration."""
+"""Same-origin accounts: registration without enumeration, email verification and recovery,
+TOTP second factors, workspace selection and owner membership administration."""
 
 from __future__ import annotations
 
+import base64
 import threading
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
@@ -11,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from . import account_repository as accounts
+from . import identity as protection
 from .database import transaction
 from .models import EmptyBody
 from .security import rate_limit
@@ -32,6 +35,36 @@ class Credentials(BaseModel):
     email: Email
     password: str = Field(min_length=12, max_length=128)
     tenant_name: str = Field(default="My workspace", min_length=1, max_length=100)
+
+
+class EmailOnly(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: Email
+
+
+class TokenInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class PasswordReset(TokenInput):
+    password: str = Field(min_length=12, max_length=128)
+
+
+class PasswordInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: str = Field(min_length=1, max_length=128)
+
+
+class CodeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+GENERIC_EMAIL_RESPONSE = {
+    "status": "check_email",
+    "detail": "If the address can receive mail, a message with the next step is on its way.",
+}
 
 
 class TenantName(BaseModel):
@@ -85,6 +118,36 @@ def install(app: FastAPI, settings: Settings) -> None:
     def me(request: Request) -> dict[str, Any]:
         return accounts.account_output(request)
 
+    def email_quota(email: str) -> bool:
+        """Per-address send budget; exceeding it silently skips sending (never reveals existence)."""
+        try:
+            with transaction(settings) as db:
+                key = accounts.hashed("email:" + email)
+                rate_limit(db, key, "account-email", settings.email_sends_per_hour, hour=True)
+        except HTTPException:
+            return False
+        return True
+
+    def send_verification(account_id: str, email: str) -> None:
+        if not email_quota(email):
+            return
+        with transaction(settings) as db:
+            token = protection.issue_email_token(db, account_id, "verify", settings)
+        protection.send_email(
+            settings, email, "verify", link=protection.link(settings, "verify", token),
+            minutes=str(settings.email_token_ttl_minutes),
+        )
+
+    def send_reset(account_id: str, email: str, template: str = "reset") -> None:
+        if not email_quota(email):
+            return
+        with transaction(settings) as db:
+            token = protection.issue_email_token(db, account_id, "reset", settings)
+        protection.send_email(
+            settings, email, template, link=protection.link(settings, "reset", token),
+            minutes=str(settings.password_reset_ttl_minutes),
+        )
+
     @app.post("/api/auth/register")
     def register(body: Credentials, request: Request, response: Response) -> dict[str, Any]:
         if not settings.registration_enabled:
@@ -96,6 +159,7 @@ def install(app: FastAPI, settings: Settings) -> None:
             encoded = accounts.password_hash(body.password, settings)
         finally:
             capacity.release()
+        email = body.email.lower()
         account_id = str(uuid4())
         try:
             with transaction(settings) as db:
@@ -105,21 +169,91 @@ def install(app: FastAPI, settings: Settings) -> None:
                     raise HTTPException(429, "Account registration capacity reached")
                 db.execute(
                     "INSERT INTO accounts(id,email,password_hash) VALUES(%s,%s,%s)",
-                    (account_id, body.email.lower(), encoded),
+                    (account_id, email, encoded),
                 )
                 tenant = accounts.create_tenant(db, account_id, body.tenant_name, settings)
-                token = accounts.create_session(db, account_id, tenant, settings)
+                token = None
+                if not settings.smtp_enabled:
+                    token = accounts.create_session(db, account_id, tenant, settings)
         except psycopg.errors.UniqueViolation:
-            raise HTTPException(409, "Registration could not be completed for this email") from None
+            if not settings.smtp_enabled:
+                raise HTTPException(409, "Registration could not be completed for this email") from None
+            # Same response as a new address; the owner of the address is told instead.
+            with transaction(settings) as db:
+                existing = db.execute("SELECT id FROM accounts WHERE email=%s", (email,)).fetchone()
+            if existing:
+                send_reset(str(existing["id"]), email, "existing")
+            response.status_code = 202
+            return GENERIC_EMAIL_RESPONSE
+        if token is None:
+            send_verification(account_id, email)
+            response.status_code = 202
+            return GENERIC_EMAIL_RESPONSE
         login_cookie(response, token)
         return output_for_token(request, token)
+
+    @app.post("/api/auth/verify")
+    def verify_email(body: TokenInput, request: Request) -> dict[str, Any]:
+        attempts(request)
+        with transaction(settings) as db:
+            account_id = protection.consume_email_token(db, body.token, "verify")
+            if account_id is None:
+                raise HTTPException(400, "This confirmation link is invalid, used or expired")
+            db.execute(
+                "UPDATE accounts SET email_verified_at=coalesce(email_verified_at,now()) WHERE id=%s",
+                (account_id,),
+            )
+        return {"verified": True}
+
+    @app.post("/api/auth/verify/resend", status_code=202)
+    def resend_verification(body: EmailOnly, request: Request) -> dict[str, str]:
+        attempts(request)
+        with transaction(settings) as db:
+            row = db.execute(
+                "SELECT id FROM accounts WHERE email=%s AND email_verified_at IS NULL", (body.email.lower(),)
+            ).fetchone()
+        if row and settings.smtp_enabled:
+            send_verification(str(row["id"]), body.email.lower())
+        return GENERIC_EMAIL_RESPONSE
+
+    @app.post("/api/auth/password/forgot", status_code=202)
+    def forgot_password(body: EmailOnly, request: Request) -> dict[str, str]:
+        attempts(request)
+        with transaction(settings) as db:
+            row = db.execute("SELECT id FROM accounts WHERE email=%s", (body.email.lower(),)).fetchone()
+        if row and settings.smtp_enabled:
+            send_reset(str(row["id"]), body.email.lower())
+        return GENERIC_EMAIL_RESPONSE
+
+    @app.post("/api/auth/password/reset")
+    def reset_password(body: PasswordReset, request: Request) -> dict[str, Any]:
+        attempts(request)
+        if not capacity.acquire(timeout=settings.password_queue_timeout_seconds):
+            raise HTTPException(429, "Password processing capacity reached; retry later")
+        try:
+            encoded = accounts.password_hash(body.password, settings)
+        finally:
+            capacity.release()
+        with transaction(settings) as db:
+            account_id = protection.consume_email_token(db, body.token, "reset")
+            if account_id is None:
+                raise HTTPException(400, "This reset link is invalid, used or expired")
+            db.execute(
+                "UPDATE accounts SET password_hash=%s,email_verified_at=coalesce(email_verified_at,now()) "
+                "WHERE id=%s",
+                (encoded, account_id),
+            )
+            # Every existing session ends: a reset is also the response to a suspected takeover.
+            db.execute("DELETE FROM account_sessions WHERE account_id=%s", (account_id,))
+        return {"reset": True}
 
     @app.post("/api/auth/login")
     def login(body: Credentials, request: Request, response: Response) -> dict[str, Any]:
         attempts(request)
         with transaction(settings) as db:
             account = db.execute(
-                "SELECT id,password_hash FROM accounts WHERE email=%s", (body.email.lower(),)
+                "SELECT id,password_hash,email_verified_at FROM accounts WHERE email=%s",
+                (body.email.lower(),),
             ).fetchone()
         if not capacity.acquire(timeout=settings.password_queue_timeout_seconds):
             raise HTTPException(429, "Password processing capacity reached; retry later")
@@ -131,6 +265,8 @@ def install(app: FastAPI, settings: Settings) -> None:
             capacity.release()
         if not valid or account is None:
             raise HTTPException(401, "Email or password is incorrect")
+        if settings.smtp_enabled and account["email_verified_at"] is None:
+            raise HTTPException(403, "Confirm your email address first; you can request a new link")
         with transaction(settings) as db:
             old = request.cookies.get(settings.account_cookie_name, "")
             db.execute("DELETE FROM account_sessions WHERE token_hash=%s", (accounts.hashed(old),))
@@ -159,6 +295,85 @@ def install(app: FastAPI, settings: Settings) -> None:
             samesite="strict",
         )
         return {"authenticated": False}
+
+    def mfa_attempts(account_id: str) -> None:
+        with transaction(settings) as db:
+            key = accounts.hashed("mfa:" + account_id)
+            rate_limit(db, key, "account-mfa", settings.mfa_attempts_per_hour, hour=True)
+
+    @app.post("/api/auth/mfa/enroll")
+    def mfa_enroll(body: PasswordInput, request: Request) -> dict[str, str]:
+        identity = accounts.account_identity(request)
+        if identity is None:
+            raise HTTPException(401, "Account required")
+        mfa_attempts(identity["id"])
+        with transaction(settings) as db:
+            row = db.execute("SELECT password_hash FROM accounts WHERE id=%s", (identity["id"],)).fetchone()
+        if not capacity.acquire(timeout=settings.password_queue_timeout_seconds):
+            raise HTTPException(429, "Password processing capacity reached; retry later")
+        try:
+            valid = accounts.password_valid(body.password, row["password_hash"] if row else None, settings)
+        finally:
+            capacity.release()
+        if not valid:
+            raise HTTPException(401, "Password is incorrect")
+        secret = protection.new_secret()
+        with transaction(settings) as db:
+            if protection.mfa_enabled(db, identity["id"]):
+                raise HTTPException(409, "Two-step verification is already on")
+            db.execute(
+                "INSERT INTO account_mfa(account_id,encrypted_secret) VALUES(%s,%s) ON CONFLICT(account_id) "
+                "DO UPDATE SET encrypted_secret=EXCLUDED.encrypted_secret,last_step=0,created_at=now() "
+                "WHERE account_mfa.enabled_at IS NULL",
+                (identity["id"], protection.seal(secret, settings)),
+            )
+        return {
+            "secret": base64.b32encode(secret).decode().rstrip("="),
+            "uri": protection.provisioning_uri(secret, identity["email"], settings),
+        }
+
+    @app.post("/api/auth/mfa/activate")
+    def mfa_activate(body: CodeInput, request: Request) -> dict[str, Any]:
+        identity = accounts.account_identity(request)
+        if identity is None:
+            raise HTTPException(401, "Account required")
+        mfa_attempts(identity["id"])
+        with transaction(settings) as db:
+            if not protection.accept_code(db, identity["id"], body.code, settings, enabled=False):
+                raise HTTPException(400, "That code did not match; check the time on your device and retry")
+            db.execute("UPDATE account_mfa SET enabled_at=now() WHERE account_id=%s", (identity["id"],))
+            db.execute(
+                "UPDATE account_sessions SET mfa_verified_at=now() WHERE token_hash=%s",
+                (identity["token_hash"],),
+            )
+        return accounts.account_output(request)
+
+    @app.post("/api/auth/mfa/verify")
+    def mfa_verify(body: CodeInput, request: Request) -> dict[str, Any]:
+        identity = accounts.account_identity(request, allow_mfa_pending=True)
+        if identity is None:
+            raise HTTPException(401, "Account required")
+        mfa_attempts(identity["id"])
+        with transaction(settings) as db:
+            if not protection.accept_code(db, identity["id"], body.code, settings, enabled=True):
+                raise HTTPException(400, "That code did not match or was already used")
+            db.execute(
+                "UPDATE account_sessions SET mfa_verified_at=now() WHERE token_hash=%s",
+                (identity["token_hash"],),
+            )
+        return accounts.account_output(request)
+
+    @app.post("/api/auth/mfa/disable")
+    def mfa_disable(body: CodeInput, request: Request) -> dict[str, Any]:
+        identity = accounts.account_identity(request)
+        if identity is None:
+            raise HTTPException(401, "Account required")
+        mfa_attempts(identity["id"])
+        with transaction(settings) as db:
+            if not protection.accept_code(db, identity["id"], body.code, settings, enabled=True):
+                raise HTTPException(400, "That code did not match or was already used")
+            db.execute("DELETE FROM account_mfa WHERE account_id=%s", (identity["id"],))
+        return accounts.account_output(request)
 
     @app.post("/api/auth/tenants")
     def create_workspace(body: TenantName, request: Request) -> dict[str, Any]:
@@ -200,6 +415,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     @app.post("/api/auth/members")
     def add_member(body: AddMember, request: Request) -> dict[str, Any]:
         identity = accounts.require_owner(request)
+        accounts.require_recent_mfa(identity, settings)
         tenant = identity["active_tenant_id"]
         with transaction(settings) as db:
             accounts.lock_owner(db, identity)
@@ -220,6 +436,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     @app.patch("/api/auth/members")
     def change_member(body: ChangeMember, request: Request) -> dict[str, Any]:
         identity = accounts.require_owner(request)
+        accounts.require_recent_mfa(identity, settings)
         tenant = identity["active_tenant_id"]
         with transaction(settings) as db:
             accounts.lock_owner(db, identity)
