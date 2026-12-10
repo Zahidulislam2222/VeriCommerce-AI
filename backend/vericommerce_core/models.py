@@ -93,3 +93,13 @@ class SearchInput(StrictModel):
 class DraftInput(StrictModel):
     product_id: CatalogId
     kind: Literal["description", "faq"] = "description"
+
+
+class AnswerFeedback(BaseModel):
+    """A rating of one answer: a digest of the shown answer, never the question or answer text."""
+
+    model_config = ConfigDict(extra="forbid")
+    rating: Literal[-1, 1]
+    reason: Literal["helpful", "not_relevant", "missing_answer", "wrong_citation", "unclear", "other"]
+    answer_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    method: str = Field(min_length=1, max_length=40, pattern=r"^[a-z_]+$")

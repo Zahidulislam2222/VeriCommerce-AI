@@ -22,7 +22,7 @@ from . import account_repository as accounts
 from . import account_routes, data_rights, idempotency, operations, repository, shopify_routes
 from .database import tenant_lock, transaction
 from .jobs import enqueue, job_output
-from .models import CatalogInput, DraftInput, EmptyBody, SearchInput
+from .models import AnswerFeedback, CatalogInput, DraftInput, EmptyBody, SearchInput
 from .observability import RequestContext, configure_logging, log
 from .retrieval import RetrievalEngine
 from .security import RequestGuards, authenticated_tenant, authorized_transaction, rate_limit, token_hash
@@ -187,8 +187,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/answers")
     def answer(body: SearchInput, tenant_id: Tenant) -> dict[str, Any]:
+        if not config.assistant_enabled:
+            raise HTTPException(
+                503, "The answer assistant is switched off; search, evidence and review still work"
+            )
         with transaction(config, tenant_id) as db:
+            # A dedicated budget, so answering cannot exhaust the workspace's general request allowance.
+            rate_limit(db, "answers:" + tenant_id, "answers", config.answer_requests_per_minute)
             return engine.answer(db, tenant_id, body)
+
+    @app.post("/api/answers/feedback", status_code=201)
+    def answer_feedback(body: AnswerFeedback, tenant_id: Tenant) -> dict[str, Any]:
+        with transaction(config, tenant_id) as db:
+            tenant_lock(db, tenant_id)
+            db.execute(
+                "DELETE FROM assistant_feedback WHERE tenant_id=%s "
+                "AND created_at<now()-(%s * interval '1 day')",
+                (tenant_id, config.feedback_retention_days),
+            )
+            count = db.execute(
+                "SELECT count(*) AS n FROM assistant_feedback WHERE tenant_id=%s", (tenant_id,)
+            ).fetchone()
+            if count and count["n"] >= config.feedback_max_per_tenant:
+                raise HTTPException(429, "Feedback storage for this workspace is full")
+            identity = str(uuid4())
+            db.execute(
+                "INSERT INTO assistant_feedback(tenant_id,id,rating,reason,answer_sha256,method) "
+                "VALUES(%s,%s,%s,%s,%s,%s)",
+                (tenant_id, identity, body.rating, body.reason, body.answer_sha256, body.method),
+            )
+        return {"recorded": True, "id": identity}
 
     @app.post("/api/ingestions", status_code=202)
     def ingestion(body: CatalogInput, request: Request, tenant_id: Tenant) -> dict[str, Any]:
