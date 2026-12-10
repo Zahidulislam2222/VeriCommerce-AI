@@ -85,12 +85,11 @@ def test_one_hash_locked_installer_is_build_only_and_shared_by_container_and_ci(
 def test_one_os_patch_lock_and_helper_reach_both_builders_before_python_install() -> None:
     import json
     lock = json.loads((ROOT / 'backend/os-requirements.lock').read_text())
-    assert len(lock['packages']) == 1
-    package = lock['packages'][0]
+    assert lock['packages'] and len({item['name'] for item in lock['packages']}) == len(lock['packages'])
     for name in ('core', 'cloud'):
         docker = (ROOT / 'infra' / name / 'Dockerfile').read_text()
         assert 'os-requirements.lock' in docker and 'build_os.py' in docker
         os_patch = docker.index('python build_os.py --lock os-requirements.lock --execute')
         assert os_patch < docker.index('python -m pip install')
-        assert package['version'] not in docker and package['sha256'] not in docker
+        assert not any(item['version'] in docker or item['sha256'] in docker for item in lock['packages'])
         assert 'apt-get upgrade' not in docker

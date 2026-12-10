@@ -128,9 +128,14 @@ def install(
     try:
         updated = run([*apt, "update"])
         sandbox = pwd.getpwnam("_apt")
-        for item in lock.packages:
-            with tempfile.TemporaryDirectory(prefix="vericommerce-os-build-", dir=root / "tmp") as temporary:
-                directory = Path(temporary)
+        # Every package is downloaded and verified before any is installed, then all are
+        # installed in one dpkg transaction: version-coupled sets (libc6/libc-bin, the
+        # OpenSSL family) must change together, and a later mismatch must leave the image untouched.
+        verified: list[Path] = []
+        with tempfile.TemporaryDirectory(prefix="vericommerce-os-build-", dir=root / "tmp") as workspace:
+            for position, item in enumerate(lock.packages):
+                directory = Path(workspace) / str(position)
+                directory.mkdir()
                 os.chown(directory, sandbox.pw_uid, sandbox.pw_gid)
                 directory.chmod(0o755)
                 run([*apt, "download", item["name"] + "=" + item["version"]], cwd=directory)
@@ -153,8 +158,10 @@ def install(
                 ).stdout.strip()
                 if control != "\t".join([item["name"], item["version"], lock.architecture]):
                     raise RuntimeError("Debian package control identity differs from lock")
-                run(["dpkg", "--install", str(package)])
+                verified.append(package)
                 receipts.append({"name": item["name"], "version": item["version"], "sha256": item["sha256"]})
+            if verified:
+                run(["dpkg", "--install", *[str(package) for package in verified]])
         run([*apt, "check"])
         after = inventory(run)
         expected = before | {item["name"]: item["version"] for item in lock.packages}

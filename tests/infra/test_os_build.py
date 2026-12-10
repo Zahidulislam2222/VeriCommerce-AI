@@ -146,3 +146,29 @@ def test_signed_index_failure_stops_before_download_or_install(tmp_path: Path) -
     with patch("build_os.os.geteuid", return_value=0), pytest.raises(subprocess.CalledProcessError):
         build_os.install(lock, root=root, runner=runner)
     assert not any("download" in command or command[:2] == ["dpkg", "--install"] for command in calls)
+
+
+def test_coupled_packages_install_in_one_transaction_after_all_verify(tmp_path: Path) -> None:
+    lock, root, calls, runner = fixture(tmp_path)
+    lock.packages.append(dict(lock.packages[0]))
+    with (
+        patch("build_os.os.geteuid", return_value=0),
+        patch("build_os.os.chown"),
+        patch("build_os.pwd.getpwnam", return_value=SimpleNamespace(pw_uid=1, pw_gid=1)),
+    ):
+        build_os.install(lock, root=root, runner=runner)
+    installs = [command for command in calls if command[:2] == ["dpkg", "--install"]]
+    assert len(installs) == 1 and len(installs[0]) == 4
+
+
+def test_later_package_mismatch_installs_nothing(tmp_path: Path) -> None:
+    lock, root, calls, runner = fixture(tmp_path)
+    lock.packages.append(dict(lock.packages[0], sha256="0" * 64))
+    with (
+        patch("build_os.os.geteuid", return_value=0),
+        patch("build_os.os.chown"),
+        patch("build_os.pwd.getpwnam", return_value=SimpleNamespace(pw_uid=1, pw_gid=1)),
+        pytest.raises(RuntimeError, match="hash/size"),
+    ):
+        build_os.install(lock, root=root, runner=runner)
+    assert not any(command[:2] == ["dpkg", "--install"] for command in calls)
