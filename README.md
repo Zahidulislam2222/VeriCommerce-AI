@@ -8,7 +8,7 @@ VeriCommerce AI connects product information to the sources that support it. It 
 
 ## Current release
 
-Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
 
 The patched source at `26b955` passed 143 local backend/infrastructure checks with zero failures, errors or skips. Strict PyPI and OSV audits covered all 45 runtime pins with zero known findings or skipped packages; the current npm production advisory audit also reported zero findings. Native installation, exact populated restoration and artifact/persistence checks passed; 46 actual public desktop/mobile browser checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks.
 

@@ -6,7 +6,7 @@ This report records observed checks through **2026-10-18**. Counts are checks/ar
 
 ## Security and public release refresh — 2026-10-18
 
-Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
 
 The patched source at `26b955` passed 143/143 local backend/infrastructure checks with real PostgreSQL and pinned CPU retrieval, zero failures/errors/skips and two existing deprecation warnings. A fresh hash-locked installation matched all 45 runtime package versions and passed package consistency. Only cryptography changed from 46.0.6 to 50.0.2; CFFI 2.1.1 and the other runtime pins remain unchanged. The registry-verified Linux wheel uses OpenSSL 4.0.3.
 

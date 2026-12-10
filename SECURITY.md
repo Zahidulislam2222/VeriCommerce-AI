@@ -18,7 +18,7 @@ Security fixes target the current maintained release. Older immutable artifacts 
 - Bounded isolated document parsing; current-only variant retrieval; HMAC-verified connector receipts and encrypted tenant/shop-bound tokens with only `read_products` permission.
 - Pinned dependencies/images/model revision, nonroot/read-only containers and protected secret mounts.
 - A pinned CI advisory auditor checks the full runtime hash lock before tests, failing closed on findings or unauditable dependencies; no automatic fixes or ignored findings.
-- Self-hosted browser assets, restrictive CSP and local/live artifact verification.
+- Self-hosted browser assets and local/live artifact verification. The content-security policy loads scripts, fonts, images, media and API connections only from the site's own origin (images also from `data:`), blocks plugins, framing and foreign form targets, and still allows inline styles (`style-src 'unsafe-inline'`) because the animation library sets style attributes.
 
 The [threat model](docs/THREAT-MODEL.md) describes scope and residual risks. [Release readiness](docs/RELEASE-READINESS.md) records scoped security evidence, unverified ASVS coverage and merchant-production blockers. Passing Gitleaks, Bandit, Semgrep and automated tests is evidence of those checks, not a guarantee that no vulnerability exists.
 

@@ -2,7 +2,7 @@
 
 Operational values have one owner. Maintained content is data, credentials are protected secrets, and API/schema syntax is a compatibility contract.
 
-Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. API version remains 0.2.0. The patched 45-package runtime lock changes only `cryptography` from 46.0.6 to 50.0.2; CFFI stays 2.1.1. The verified Linux wheel uses OpenSSL 4.0.3. The actual running API/worker image independently matched all 45 runtime pins, including cryptography 50.0.2/OpenSSL 4.0.3. All 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. Prior connector/cloud results retain their individual scope in [release evidence](RELEASE-VERIFICATION.md).
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. API version remains 0.2.0. The patched 45-package runtime lock changes only `cryptography` from 46.0.6 to 50.0.2; CFFI stays 2.1.1. The verified Linux wheel uses OpenSSL 4.0.3. The actual running API/worker image independently matched all 45 runtime pins, including cryptography 50.0.2/OpenSSL 4.0.3. All 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. Prior connector/cloud results retain their individual scope in [release evidence](RELEASE-VERIFICATION.md).
 
 | Boundary | Owner | Treatment |
 |---|---|---|

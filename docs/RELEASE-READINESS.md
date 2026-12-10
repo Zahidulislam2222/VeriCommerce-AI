@@ -2,7 +2,7 @@
 
 Assessment date: **2026-10-18**. The current purpose is a publicly hosted engineering release for generated or explicitly permitted non-sensitive product catalogs. Its critical journeys are account/workspace isolation, bounded import and worker completion, current-evidence retrieval with citations, review/approval/export, and rejection of superseded evidence. There is no customer contractual durability commitment, availability SLA or staffed continuous response commitment.
 
-Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
 
 The security-patched source at `26b955` passed 143 local real-database/CPU/infrastructure checks, with zero failures, errors or skips. The earlier 80 browser checks and phase5 hosted 142/11/80 retain their recorded source scope. Native release 02 installation/parity and populated restoration passed independent review; 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. See [release verification](RELEASE-VERIFICATION.md) for the dated evidence and [build-plan acceptance](BUILD-PLAN.md) for the original phase limits.
 

@@ -4,7 +4,7 @@ This document separates existing recovery evidence from proposed operating targe
 
 ## Observed operational evidence
 
-Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
 
 The release 02 running API/worker image matched all 45 runtime pins, including cryptography 50.0.2/OpenSSL 4.0.3; native fake 46→50 Fernet/AES-GCM compatibility and tamper/wrong-key checks passed. Five served assets matched local bytes. Pre/post 409,783-byte populated snapshots restored exact counts and JSON payload hashes across 27 public SQL tables, including six schema-migration records. Restricted-runtime/RLS probes cover 26 application tables and 36 cross-tenant denials. The pre-browser snapshot contains 36 workspaces, 251 source revisions and 16 drafts. All three original approved-draft UUID payloads, database/model volumes, three protected runtime files and 17 observed gateway files remained unchanged. This is not comprehensive DDL metadata equality. All 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. Actual release 02 runtime rollback/forward remains unperformed. The isolated patched source passed 143 checks and fake bidirectional cryptographic compatibility/tamper checks; those are not a substitute for runtime recovery.
 

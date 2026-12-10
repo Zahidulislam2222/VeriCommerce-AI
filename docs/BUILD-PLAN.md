@@ -50,7 +50,7 @@ owner-action inventory and additions to phases 6–10. All are marked
 
 Delivery note (2026-10-18): the owner authorized implementation and deployment of
 phases 1–5. The existing frontend and bounded evidence core remain the verified
-baseline. The expanded application is live; remaining phase acceptance below stays explicit. None of these five phases is declared
+baseline. As verified on 2026-10-18, the expanded application was live; remaining phase acceptance below stays explicit. None of these five phases is declared
 complete until its original exit criteria and external acceptance gates pass.
 Shopify publishing and model training belong to later phases.
 See [previous release evidence](RELEASE-VERIFICATION.md) and the [readiness assessment](RELEASE-READINESS.md) for evidence states, operational ownership and merchant-production blockers.
@@ -68,7 +68,7 @@ real-store flows. That phase5 hosted baseline passed 142 backend/infrastructure,
 and 80 browser checks; quality and security both passed. The five
 phases' application features are integrated; the limits below remain explicit.
 
-Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. The patched source passed 143 local backend/infrastructure checks, with clean 45-pin advisory audits. Native release 02 installation/parity and populated restoration passed; its 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. The patch adds no new phase feature or deployment-sequence equivalence.
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. The patched source passed 143 local backend/infrastructure checks, with clean 45-pin advisory audits. Native release 02 installation/parity and populated restoration passed; its 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. The patch adds no new phase feature or deployment-sequence equivalence.
 
 The exact exit-clause audit records 33 met and one covered by the owner's
 delegated agent review, out of 34 clauses. The two temporary manual store-title

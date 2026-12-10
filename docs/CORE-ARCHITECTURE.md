@@ -1,6 +1,6 @@
 # Architecture and current capabilities
 
-VeriCommerce AI stores evidence before producing content. Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. Accounts, uploads, context/retrieval, temporal content review and read-only Shopify retain the React/TypeScript, FastAPI, PostgreSQL, durable-worker and pinned CPU embedding architecture. The security patch changes the cryptographic dependency and CI advisory gate; API version 0.2.0 and evidence formats remain unchanged. [Release evidence](RELEASE-VERIFICATION.md) separates current verification from the preceding integrated expansion. Training and store publishing remain later work.
+VeriCommerce AI stores evidence before producing content. As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. Accounts, uploads, context/retrieval, temporal content review and read-only Shopify retain the React/TypeScript, FastAPI, PostgreSQL, durable-worker and pinned CPU embedding architecture. The security patch changes the cryptographic dependency and CI advisory gate; API version 0.2.0 and evidence formats remain unchanged. [Release evidence](RELEASE-VERIFICATION.md) separates current verification from the preceding integrated expansion. Training and store publishing remain later work.
 
 ```mermaid
 flowchart LR

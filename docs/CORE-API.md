@@ -1,6 +1,6 @@
 # Evidence API
 
-API version **0.2.0**. Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. The dependency/security refresh does not change these route contracts. Release-specific deployment, recovery, live browser and hosted evidence are recorded in [release verification](RELEASE-VERIFICATION.md); earlier phase5 and permitted-store checks retain their dated scope.
+API version **0.2.0**. As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. The dependency/security refresh does not change these route contracts. Release-specific deployment, recovery, live browser and hosted evidence are recorded in [release verification](RELEASE-VERIFICATION.md); earlier phase5 and permitted-store checks retain their dated scope.
 
 All routes use same-origin `/api`; the machine-readable schema is `/api/openapi.json`. Interactive Swagger assets are disabled to retain the self-hosted CSP. The application supports temporary isolated browser workspaces and persistent membership-based account workspaces.
 
