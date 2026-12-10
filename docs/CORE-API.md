@@ -165,7 +165,23 @@ In the observed store flow, a three-citation FAQ returned 409 for export before 
 | `DELETE /api/shopify/data` | Retires imported current evidence; historical records may remain |
 | `POST /api/shopify/webhook` | Raw-body HMAC, durable duplicate-safe receipts and ordered updates/deletes/uninstall |
 
-Only `read_products` is permitted. Tokens are encrypted and bound to workspace/shop, with expiry/refresh handling. An actual expired-token refresh retained exactly `read_products`; rotated credentials were saved in protected private recovery storage. Stable child products carry variant SKU and authoritative Color options; removed variants are retired. Disconnect is a local credential action, not a claim that remote installation/scopes were revoked. No product mutations or publishing routes exist.
+Only `read_products` is permitted. Tokens are encrypted and bound to workspace/shop, with expiry/refresh handling. An actual expired-token refresh retained exactly `read_products`; rotated credentials were saved in protected private recovery storage. Stable child products carry variant SKU and authoritative Color options; removed variants are retired. Disconnect is a local credential action, not a claim that remote installation/scopes were revoked. This connector makes no product mutations; store writes exist only in the separate publishing routes below.
+
+## Guarded publishing (Phase 6)
+
+Off unless `VC_PUBLISHING_ENABLED=true`. Writes go to one allowlisted development store (`VC_PUBLISHER_SHOP`) through a separate app with `write_products`, authenticated by the client-credentials grant; its token is held only in worker/API memory. Only a product's description (`descriptionHtml`) is written. Every route requires a signed-in account of the active workspace; temporary browser workspaces are refused.
+
+| Route | Behavior |
+|---|---|
+| `GET /api/publishing` | Enabled/paused state, bound store and the latest 50 publications |
+| `POST /api/publishing/import` | `{}`; owner (step-up); binds the workspace to the store (one workspace per store) and imports its catalog as evidence |
+| `POST /api/publishing/previews` | `{draft_id}`; approver/owner (step-up); approved, current draft only; reads the live description and returns the exact before/after, citations, expiry and a `binding` |
+| `POST /api/publishing/{id}/confirm` | `{binding}`; same approver, before expiry, draft and evidence unchanged, not paused; commits the publication and its job together; optional `Idempotency-Key` |
+| `POST /api/publishing/{id}/cancel` | `{}`; only before sending |
+| `POST /api/publishing/{id}/reverse` | `{}`; restores the earlier description only if the store still shows what was written |
+| `POST /api/ops/publishing` | `{paused}`; operator kill switch, its own bearer token; the worker checks it immediately before every send |
+
+Shopify's `productUpdate` has no idempotency key or compare-and-swap (shopify.dev, read 2026-12-11), so the worker reads the live value before writing (a changed value ends as `conflict`, nothing written), writes once, and reports `succeeded` only after reading the result back. After a timeout it reads first: already applied → `succeeded`; untouched → resend; otherwise `conflict`. If retries are exhausted without an answer the status is `unknown`. A residual race remains between the read and the write; a merchant edit in that window is detected on read-back and reported, not prevented. Statuses: `preview`, `queued`, `sending`, `succeeded`, `failed`, `conflict`, `cancelled`, `unknown`, `reverse_queued`, `reversing`, `reversed`, `reversal_conflict`, `reversal_failed`.
 
 ## Errors and operational endpoints
 

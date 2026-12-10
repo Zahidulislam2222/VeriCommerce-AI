@@ -55,6 +55,8 @@ def test_empty_restore_rehearsal_requires_explicit_allow_empty_and_still_checks_
     assert report["restricted_runtime_role"] is True and report["rls_without_context"] == "denied"
     assert report["populated_data_verified"] is False and report["tenants"] == 0
     assert report["source_payloads_readable"] == 0 and report["draft_payloads_readable"] == 0
-    assert all(table["rows"] == 0 for table in report["tables"].values())
+    # Migrations seed configuration only: the publishing kill-switch row (fails closed if absent).
+    seeded = {"ops_flags": 1}
+    assert all(table["rows"] == seeded.get(name, 0) for name, table in report["tables"].items())
     with pytest.raises(RuntimeError, match="explicitly isolated"):
         probe(settings, "postgres")

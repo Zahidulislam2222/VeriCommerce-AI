@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -18,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .database import TENANT_TABLES, check_runtime_role, transaction
+from .observability import log
 from .retrieval import RetrievalEngine
 from .settings import Settings
 
@@ -29,6 +31,19 @@ class BackupRecord(BaseModel):
     archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     archive_bytes: int = Field(gt=0, le=1 << 40)
     kind: Literal["daily", "weekly", "manual"]
+
+
+class PublishingSwitch(BaseModel):
+    """The publishing kill switch: paused stops every store write before it is sent."""
+
+    model_config = ConfigDict(extra="forbid")
+    paused: bool
+
+
+def publishing_paused(db: Any) -> bool:
+    row = db.execute("SELECT enabled FROM ops_flags WHERE name='publishing_paused'").fetchone()
+    # A missing flag row fails closed: no write without an explicit, recorded "not paused".
+    return True if row is None else bool(row["enabled"])
 
 
 def readiness(config: Settings, engine: RetrievalEngine) -> dict[str, Any]:
@@ -60,6 +75,7 @@ OPS_PURPOSES = {
     "status": "ops_token_sha256",
     "backups": "ops_backup_token_sha256",
     "erasures": "ops_erasure_token_sha256",
+    "publishing": "ops_publishing_token_sha256",
 }
 
 
@@ -88,6 +104,17 @@ def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
             )
         return {"recorded": True, "id": identity}
 
+    @app.post("/api/ops/publishing", include_in_schema=False)
+    def switch_publishing(body: PublishingSwitch, request: Request) -> dict[str, Any]:
+        authorized(request, config, "publishing")
+        with transaction(config) as db:
+            db.execute(
+                "UPDATE ops_flags SET enabled=%s,changed_at=now() WHERE name='publishing_paused'",
+                (body.paused,),
+            )
+        log(logging.WARNING, "ops.publishing_switch", paused=body.paused)
+        return {"publishing_paused": body.paused}
+
     @app.get("/api/ops/status", include_in_schema=False)
     def status(request: Request) -> dict[str, Any]:
         authorized(request, config, "status")
@@ -97,6 +124,7 @@ def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
             ready = {"status": "unavailable"}
         jobs: dict[str, Any] | None = None
         heartbeat_age = backup_age = None
+        paused: bool | None = None
         try:
             with transaction(config) as db:
                 row = db.execute("SELECT * FROM ops_job_summary()").fetchone()
@@ -110,6 +138,7 @@ def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
                     "SELECT extract(epoch FROM now()-max(completed_at)) AS age FROM ops_backups"
                 ).fetchone()
                 backup_age = float(backup["age"]) if backup and backup["age"] is not None else None
+                paused = publishing_paused(db)
         except Exception:
             jobs = None
         return {
@@ -122,4 +151,5 @@ def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
             "jobs": jobs,
             "worker_heartbeat_age_seconds": heartbeat_age,
             "backup_age_seconds": backup_age,
+            "publishing": {"enabled": config.publishing_enabled, "paused": paused},
         }

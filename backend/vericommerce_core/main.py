@@ -59,8 +59,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     operations.install(app, config, engine)
     data_rights.install(app, config)
     from .phase_routes import router
+    from .publishing import router as publishing_router
 
     app.include_router(router)
+    app.include_router(publishing_router)
 
     @app.exception_handler(psycopg.Error)
     async def database_error(_: Request, error: psycopg.Error) -> JSONResponse:

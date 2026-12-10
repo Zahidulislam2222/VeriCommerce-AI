@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, Check, Clock3, Download, FileText, FlaskConical, History, Layers3, LayoutDashboard, LoaderCircle, MessageSquare, RefreshCw, Search, ShieldCheck, Sparkles, Upload, Users, Link, GitCompareArrows, ScanEye } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Check, Clock3, Download, FileText, FlaskConical, History, Layers3, LayoutDashboard, LoaderCircle, MessageSquare, RefreshCw, Search, ShieldCheck, Sparkles, Upload, Users, Link, GitCompareArrows, ScanEye, Send } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Brand, Modal } from './components';
 import { appConfig } from './config';
@@ -10,6 +10,7 @@ import { CoreError, CoreRequestStopped, WorkspaceScopeError, ensureSession, getW
 import type { Answer, AuditEvent, CoreDraft, CoreProduct, CoreSource, CoreView, Evaluation, Evidence, Job, Overview } from './core/types';
 import type { AccountState, PlatformCapabilities } from './core/phase-types';
 import { AccountPanel, StorePanel } from './core/AccountPanel';
+import PublishingPanel from './core/PublishingPanel';
 import { AnswerFeedback } from './core/AnswerFeedback';
 import { JobsPanel, SourceHistory, UploadPanel } from './core/EvidenceOperations';
 import { RetrievalPanel, BenchmarkPanel } from './core/RetrievalPanel';
@@ -17,7 +18,7 @@ import ReviewPanel from './core/ReviewPanel';
 import './core/styles.css';
 import './core/phase.css';
 
-const icons: Record<CoreView, LucideIcon> = { overview: LayoutDashboard, ask: MessageSquare, evidence: BookOpen, drafts: Sparkles, import: Upload, lab: FlaskConical, activity: History, account: Users, connections: Link, compare: GitCompareArrows, review: ScanEye };
+const icons: Record<CoreView, LucideIcon> = { overview: LayoutDashboard, ask: MessageSquare, evidence: BookOpen, drafts: Sparkles, import: Upload, lab: FlaskConical, activity: History, account: Users, connections: Link, publishing: Send, compare: GitCompareArrows, review: ScanEye };
 const menu = [...copy.navigation, ...phaseCopy.navigation];
 const titles: Record<CoreView, string> = { ...copy.titles, ...phaseCopy.titles };
 const descriptions: Record<CoreView, string> = { ...copy.descriptions, ...phaseCopy.descriptions };
@@ -312,6 +313,7 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
           </>}
           {view === 'account' && <AccountPanel account={snapshot.account} workspaceAvailable={!snapshot.workspaceError} busy={!!busy} run={phaseRun} onIdentityChange={changeIdentity} recoveryCodes={recovery && recovery.owner === snapshot.account.user?.id ? recovery.codes : null} onRecoveryCodes={(codes) => { const owner = snapshot.account.user?.id; setRecovery(codes && owner ? { owner, codes } : null); }} />}
           {!snapshot.workspaceError && view === 'connections' && <StorePanel account={snapshot.account} busy={!!busy} run={phaseRun} />}
+          {!snapshot.workspaceError && view === 'publishing' && <PublishingPanel drafts={snapshot.drafts} account={snapshot.account} busy={!!busy} run={phaseRun} refresh={refresh} />}
           {!snapshot.workspaceError && view === 'compare' && <RetrievalPanel products={snapshot.products} capabilities={snapshot.capabilities} busy={!!busy} run={phaseRun} />}
           {!snapshot.workspaceError && view === 'review' && <ReviewPanel products={snapshot.products} account={snapshot.account} busy={!!busy} run={phaseRun} />}
         </Fragment>}

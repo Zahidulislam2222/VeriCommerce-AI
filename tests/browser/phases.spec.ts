@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import fixture from '../../src/data/demo.json' with { type: 'json' };
 
@@ -433,4 +433,40 @@ test('contract signing out removes one-time recovery codes from the page', async
   await page.getByRole('button', { name: 'Sign out', exact: true }).first().click();
   await expect(list).toHaveCount(0);
   await expect(page.getByText('vwxy2-zabc2')).toHaveCount(0);
+});
+
+test('contract publishing shows the exact change, confirms its binding and reports conflicts', async ({ page }) => {
+  await mock(page);
+  const workspace = (route: Route) => ({ 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' });
+  const draft = { id: 'draft-publish-1', product_id: 'shopify_777', product_name: 'Fixture lamp', text: 'Fixture lamp\nVerified description', status: 'approved', citations: [], created_at: '2026-12-11T00:00:00Z', approved_at: '2026-12-11T00:00:00Z' };
+  let publications: unknown[] = [];
+  let imported = false;
+  const confirms: unknown[] = [];
+  const base = { id: 'publication-1', draft_id: draft.id, product_id: 'shopify_777', shop: 'fixture-store.myshopify.com', remote_id: 'gid://shopify/Product/777', field: 'description', before_value: '<p>Old <b>store</b> text</p>', target_value: '<p>Fixture lamp<br>Verified description</p>', error: null, expires_at: new Date(Date.now() + 600000).toISOString(), created_at: '2026-12-11T00:00:00Z', confirmed_at: null, completed_at: null, reversed_at: null };
+  await page.route('**/api/drafts', (route) => route.fulfill({ contentType: 'application/json', headers: workspace(route), body: JSON.stringify({ drafts: [draft] }) }));
+  await page.route('**/api/publishing', (route) => route.fulfill({ contentType: 'application/json', headers: workspace(route), body: JSON.stringify({ enabled: true, paused: false, store: 'fixture-store.myshopify.com', preview_seconds: 900, target: imported ? { shop: 'fixture-store.myshopify.com', imported_at: '2026-12-11T00:00:00Z', products: 1 } : null, publications }) }));
+  await page.route('**/api/publishing/import', (route) => { imported = true; return route.fulfill({ contentType: 'application/json', headers: workspace(route), body: JSON.stringify({ store: 'fixture-store.myshopify.com', products: 1 }) }); });
+  await page.route('**/api/publishing/previews', (route) => route.fulfill({ status: 201, contentType: 'application/json', headers: workspace(route), body: JSON.stringify({ publication: { ...base, status: 'preview' }, binding: 'b'.repeat(64), citations: [{ passage_id: 'p1', product_id: 'shopify_777', product_name: 'Fixture lamp', source_id: 's1', source_name: 'Lamp manual', source_version: 'v2', page: '3', text: 'Verified description' }], unchanged: false }) }));
+  await page.route('**/api/publishing/publication-1/confirm', (route) => { confirms.push(route.request().postDataJSON()); publications = [{ ...base, status: 'conflict', error: 'The store value changed since review; nothing was written. Reconcile it manually.' }]; return route.fulfill({ contentType: 'application/json', headers: workspace(route), body: JSON.stringify({ publication: { ...base, status: 'queued' } }) }); });
+  await open(page, 'publishing');
+  await page.getByRole('button', { name: 'Import the store catalog' }).click();
+  await expect(page.getByText('fixture-store.myshopify.com · 1 products imported')).toBeVisible();
+  await page.getByLabel('Approved draft').selectOption(draft.id);
+  await page.getByRole('button', { name: 'Review the change' }).click();
+  await expect(page.getByRole('heading', { name: 'Current store description' })).toBeVisible();
+  await expect(page.locator('.phase-diff pre').first()).toHaveText('Old store text');
+  await expect(page.locator('.phase-diff b')).toHaveCount(0);
+  await expect(page.getByText('Lamp manual · v2 · 3')).toBeVisible();
+  await expect(page.getByRole('timer')).toContainText('Confirm within');
+  await page.getByRole('button', { name: 'Publish this exact change' }).click();
+  expect(confirms).toEqual([{ binding: 'b'.repeat(64) }]);
+  await expect(page.getByRole('alert').filter({ hasText: 'store value changed' })).toBeVisible();
+  await expect(page.getByText('Stopped: store changed')).toBeVisible();
+});
+
+test('contract publishing is closed to temporary browser workspaces', async ({ page }) => {
+  await mock(page, false);
+  await open(page, 'publishing');
+  await expect(page.getByText('Temporary browser workspaces cannot write to a store.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import the store catalog' })).toHaveCount(0);
 });
