@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import fixture from '../../src/data/demo.json' with { type: 'json' };
+import registry from '../../backend/data/model_registry.json' with { type: 'json' };
 
 test.setTimeout(90000);
 
@@ -36,6 +37,7 @@ async function mock(page: Page, authenticated = true) {
     else if (path === '/context') data = { method: 'dense', available: false, results: [], context: { selected: [], excluded: [{ passage_id: 'passage-a', reason: 'method unavailable' }], budget_chars: 4000, used_chars: 0, snapshot_hash: 'snapshot-a', authority: 'current tenant sources' }, retrieval: { status: 'unavailable' } };
     else if (path === '/benchmark-dataset') data = { version: 'test-corpus', hash: 'a'.repeat(64), review_status: 'pending', license: 'original synthetic fixtures', products: [], questions: [{ id: 'question-a', product_id: 'forma', split: 'test', query: 'Which source proves battery life?', expected_source_id: 'forma-manual', expected_abstain: false, reviewed: false }], images: [], reviews: [] };
     else if (path === '/benchmark-reviews') data = { review: { id: 'review-a' } };
+    else if (path === '/model-registry') data = { ...registry, production: { retrieval: 'hybrid', embedding_model: 'BAAI/bge-small-en-v1.5', answering: 'extractive, evidence-cited' } };
     else if (path.startsWith('/intelligence/')) data = { product_id: path.split('/').pop(), contradictions: [], blocked_claims: [], relations: [], image_reviews: [], drafts: [], json_ld: { available: false, document: null, blocked: ['Missing evidence for price'], provenance: {} } };
     else { await route.fulfill({ status: 503, contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify({ detail: 'Test service unavailable' }) }); return; }
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify(data) });
@@ -471,4 +473,47 @@ test('contract publishing is closed to temporary browser workspaces', async ({ p
   await open(page, 'publishing');
   await expect(page.getByText('Temporary browser workspaces cannot write to a store.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import the store catalog' })).toHaveCount(0);
+});
+
+test('contract model lab shows base against candidate, the card and an unpromoted state', async ({ page }) => {
+  await mock(page);
+  const experiment = { id: 'probe-embedding', kind: 'embedding', title: 'Retrieval model fine-tuned with hard negatives', base: { repository: 'BAAI/bge-small-en-v1.5', revision: 'a'.repeat(40), licence: 'mit' }, dataset: registry.datasets[0].id, seed: 1, configuration: {}, train_seconds: 600, environment: { cuda: false }, evaluation_split: 'retrieval-test (held-out families)', base_metrics: { recall_at_1: 0.5, mrr_at_10: 0.6 }, candidate_metrics: { recall_at_1: 0.4, mrr_at_10: 0.55 }, artifact_files: [{ path: 'model.safetensors', sha256: 'c'.repeat(64) }], promotion: 'unpromoted', promotion_reason: 'Does not beat base without a regression; kept as a recorded result.', card: { intended_use: 'Candidate retrieval model, not used unless promoted.', data: 'Generated training families.', limits: ['Templated English only.'] } };
+  await page.route('**/api/model-registry', (route) => route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify({ ...registry, experiments: [experiment], production: { retrieval: 'hybrid', embedding_model: 'BAAI/bge-small-en-v1.5', answering: 'extractive, evidence-cited' } }) }));
+  await open(page, 'lab');
+  const lab = page.getByRole('region', { name: 'Model lab' });
+  await expect(lab).toBeVisible();
+  await expect(lab.getByText('Not promoted')).toBeVisible();
+  const row = lab.getByRole('row', { name: /mrr at 10/ });
+  await expect(row.getByRole('cell')).toHaveText(['0.6', '0.55']);
+  await expect(lab.getByText('no product family or question appears in two splits')).toBeVisible();
+  await lab.getByText('Model card').click();
+  await expect(lab.getByText('Templated English only.')).toBeVisible();
+  const results = await new AxeBuilder({ page }).include('[aria-labelledby="model-lab-title"]').analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test('contract recommendations show cited reasons, constraints and the disabled state', async ({ page }) => {
+  await mock(page);
+  let enabled = false;
+  const bodies: unknown[] = [];
+  await page.route('**/api/recommendations', (route) => {
+    bodies.push(route.request().postDataJSON());
+    const headers = { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' };
+    if (!enabled) return route.fulfill({ status: 503, contentType: 'application/json', headers, body: JSON.stringify({ detail: 'Recommendations are not enabled on this server' }) });
+    return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify({ method: 'keyword', dense_available: false, diversity: 0.7, considered: 3, excluded: { category: 0, required_terms: 1, excluded: 0, no_matching_evidence: 1 }, results: [{ product_id: 'forma-one', name: 'Forma One', category: 'Audio', relevance: 0.67, mmr: 0.47, parts: { lexical: 0.67, dense: 0 }, constraints: { bluetooth: true }, explanation: [{ passage_id: 'p1', product_id: 'forma-one', product_name: 'Forma One', source_id: 'forma-spec', source_name: 'Forma spec sheet', source_version: 'v2', page: '1', text: 'Connectivity: Bluetooth 5.3', matched_terms: ['bluetooth'] }] }] }) });
+  });
+  await open(page, 'recommend');
+  const panel = page.getByRole('region', { name: 'Evidence-ranked recommendations' });
+  await panel.getByLabel('What is the shopper looking for?').fill('wireless bluetooth listening');
+  await panel.getByRole('button', { name: 'Recommend' }).click();
+  await expect(panel.getByText('Recommendations are not enabled on this server.')).toBeVisible();
+  enabled = true;
+  await panel.getByLabel('Must mention').fill('bluetooth');
+  await panel.getByRole('button', { name: 'Recommend' }).click();
+  await expect(panel.getByRole('heading', { name: 'Forma One' })).toBeVisible();
+  await expect(panel.getByText('Connectivity: Bluetooth 5.3')).toBeVisible();
+  await expect(panel.getByText(/missing a required term 1/)).toBeVisible();
+  expect(bodies.at(-1)).toMatchObject({ query: 'wireless bluetooth listening', required_terms: ['bluetooth'], category: null });
+  const results = await new AxeBuilder({ page }).include('[aria-labelledby="recommendations-title"]').analyze();
+  expect(results.violations).toEqual([]);
 });

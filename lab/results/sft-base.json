@@ -1,0 +1,27 @@
+{
+  "scope": {
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "evaluation": "decisions-test",
+    "limit": 0
+  },
+  "metrics": {
+    "total": 156,
+    "invalid_json": 9,
+    "decision_correct": 31,
+    "critical": 27,
+    "answer_total": 96,
+    "answer_quote_exact": 0,
+    "answer_citation_exact": 0,
+    "abstain_total": 36,
+    "abstain_correct": 0,
+    "tool_total": 24,
+    "tool_correct": 0,
+    "decision_accuracy": 0.1987,
+    "invalid_json_rate": 0.0577,
+    "answer_quote_exact_rate": 0.0,
+    "answer_citation_exact_rate": 0.0,
+    "abstention_recall": 0.0,
+    "tool_choice_accuracy": 0.0,
+    "seconds": 1274.0
+  }
+}

@@ -61,3 +61,7 @@ Thumbs.db
 /study/
 /TASKS.md
 /.backups/
+
+# Phase 7 model lab: weights, downloaded base models and run outputs stay local (manifests are tracked)
+/lab/artifacts/
+/lab/cache/

@@ -24,3 +24,26 @@ export interface PublishingStatus {
   target: { shop: string; imported_at: string | null; products: number } | null;
   publications: Publication[];
 }
+
+export type RegistryExperiment = {
+  id: string; kind: 'embedding' | 'sft-adapter' | 'dpo-adapter' | 'ranking' | 'agent-workflow'; title: string;
+  base: { repository: string; revision: string; licence: string };
+  dataset: string; seed: number; configuration: Record<string, unknown>; train_seconds: number;
+  environment: { cuda?: boolean } & Record<string, unknown>; evaluation_split: string;
+  base_metrics: Record<string, unknown> | null; candidate_metrics: Record<string, unknown>;
+  artifact_files: { path: string; sha256: string }[]; promotion: string; promotion_reason: string;
+  card: { intended_use: string; data: string; limits: string[] };
+};
+export type ModelRegistry = {
+  version: number; generated_at: string; hash: string; deferred: string[]; experiments: RegistryExperiment[];
+  datasets: { id: string; labels: string; seed: number; splits: Record<string, { rows: number }>; leakage: Record<string, number> }[];
+  production: { retrieval: string; embedding_model: string | null; answering: string };
+};
+
+export type RecommendationResult = {
+  method: 'keyword' | 'hybrid'; dense_available: boolean; diversity: number; considered: number;
+  excluded: Record<string, number>;
+  results: { product_id: string; name: string | null; category: string | null; relevance: number; mmr: number;
+    parts: { lexical: number; dense: number }; constraints: Record<string, boolean>;
+    explanation: (Evidence & { matched_terms: string[] })[] }[];
+};

@@ -1,0 +1,146 @@
+{
+  "experiment": "ranker-comparison",
+  "base": {
+    "repository": "BAAI/bge-small-en-v1.5",
+    "revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+    "licence": "mit"
+  },
+  "products": 24,
+  "requests": 106,
+  "k": 5,
+  "evaluation_split": "validation+test families (unseen by the tuned model)",
+  "seconds": 39.1,
+  "environment": {
+    "python": "3.12.3",
+    "machine": "x86_64",
+    "cpu_threads": 2,
+    "torch": "2.15.0+cpu",
+    "cuda": false
+  },
+  "rankers": [
+    {
+      "ranker": "keyword",
+      "named": {
+        "no_filter": {
+          "ndcg": 0.9595,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        },
+        "category_filter": {
+          "ndcg": 0.9595,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        }
+      },
+      "bare": {
+        "no_filter": {
+          "ndcg": 0.9595,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        },
+        "category_filter": {
+          "ndcg": 0.9595,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        }
+      }
+    },
+    {
+      "ranker": "dense-base",
+      "named": {
+        "no_filter": {
+          "ndcg": 0.9464,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        },
+        "category_filter": {
+          "ndcg": 0.9464,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        }
+      },
+      "bare": {
+        "no_filter": {
+          "ndcg": 0.9649,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        },
+        "category_filter": {
+          "ndcg": 0.9649,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        }
+      }
+    },
+    {
+      "ranker": "dense-tuned",
+      "named": {
+        "no_filter": {
+          "ndcg": 0.6834,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        },
+        "category_filter": {
+          "ndcg": 0.6834,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        }
+      },
+      "bare": {
+        "no_filter": {
+          "ndcg": 0.7304,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        },
+        "category_filter": {
+          "ndcg": 0.7304,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        }
+      }
+    },
+    {
+      "ranker": "hybrid",
+      "named": {
+        "no_filter": {
+          "ndcg": 0.9792,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        },
+        "category_filter": {
+          "ndcg": 0.9792,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        }
+      },
+      "bare": {
+        "no_filter": {
+          "ndcg": 0.9913,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        },
+        "category_filter": {
+          "ndcg": 0.9913,
+          "constraint": 1.0,
+          "diversity": 0.2,
+          "coverage": 1.0
+        }
+      }
+    }
+  ]
+}

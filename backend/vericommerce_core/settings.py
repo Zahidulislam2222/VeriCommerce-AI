@@ -143,6 +143,11 @@ class Settings(BaseSettings):
     benchmark_agent_review_path: Path = (
         Path(__file__).resolve().parents[1] / "data" / "benchmark-agent-review.json"
     )
+    recommendations_enabled: bool = False
+    recommendation_max_results: int = Field(default=10, ge=1, le=50)
+    recommendation_max_products: int = Field(default=2000, ge=1, le=20000)
+    recommendation_diversity: float = Field(default=0.7, ge=0, le=1)
+    model_registry_path: Path = Path(__file__).resolve().parents[1] / "data" / "model_registry.json"
     shopify_enabled: bool = False
     shopify_client_id: str | None = None
     shopify_client_secret: SecretStr | None = None

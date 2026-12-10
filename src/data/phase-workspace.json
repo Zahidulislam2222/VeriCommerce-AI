@@ -16,6 +16,11 @@
       "icon": "connections"
     },
     {
+      "id": "recommend",
+      "label": "Recommendations",
+      "icon": "recommend"
+    },
+    {
       "id": "publishing",
       "label": "Publishing",
       "icon": "publishing"
@@ -31,14 +36,16 @@
     "review": "The detail, before the draft.",
     "connections": "Connected, on your terms.",
     "account": "A workspace with boundaries.",
-    "publishing": "Publish only what you approved."
+    "publishing": "Publish only what you approved.",
+    "recommend": "Recommend from evidence, not guesses."
   },
   "descriptions": {
     "compare": "Choose a retrieval method, apply explicit constraints and compare attributed evidence. Inspect why each passage entered or left the context.",
     "review": "Inspect claims, conflicting values and affected drafts. Image observations are separate from verified source attributes. Review alt text in context and inspect deterministic structured data.",
     "connections": "A read-only Shopify connection, with visible scopes, synchronization history and delivery health. Publishing to the development store is under Publishing.",
     "account": "Use an account for membership-based access. Temporary browser workspaces remain separate from account workspaces.",
-    "publishing": "Send an approved draft to the connected development store's product description. You see the exact change first, confirm it yourself, and every write is read back. Nothing here can publish on its own."
+    "publishing": "Send an approved draft to the connected development store's product description. You see the exact change first, confirm it yourself, and every write is read back. Nothing here can publish on its own.",
+    "recommend": "Rank this workspace's products against a request using only their current evidence. Every suggestion shows the passages that matched; products without matching evidence are left out."
   },
   "common": {
     "pending": "This capability is not available from the current server. Refresh after the service is configured.",
@@ -417,7 +424,7 @@
     "before": "Current store description",
     "after": "Description after publishing",
     "empty": "(empty)",
-    "unchanged": "The store already shows this text; confirming will record it without sending a change.",
+    "unchanged": "The store already shows this text, so there is nothing to publish.",
     "sources": "Evidence behind this text",
     "expiresIn": "Confirm within",
     "expired": "This review expired. Review the change again.",
@@ -447,5 +454,63 @@
     "richWarning": "The current description contains images, links or embedded content. Publishing replaces the whole description, so they will be removed.",
     "markup": "Show the exact stored markup (current, then new)",
     "variantNote": "Publish from a parent product's draft: variant text would replace the description every variant shares."
+  },
+  "modelLab": {
+    "title": "Model lab",
+    "boundary": "Offline training experiments. The assistant keeps its current retrieval route; a candidate is considered only after it beats its base model on held-out product families and then passes the unchanged held-out assistant evaluation.",
+    "loading": "Loading the model registry…",
+    "unavailable": "The model registry is unavailable right now.",
+    "production": "Production route",
+    "dataset": "Dataset",
+    "splits": "Dataset splits",
+    "split": "Split",
+    "rows": "Rows",
+    "leakage": "Leakage checks",
+    "noLeakage": "no product family or question appears in two splits",
+    "experiments": "Experiments",
+    "none": "No experiment has been recorded yet.",
+    "base": "Base model",
+    "candidate": "Candidate",
+    "metric": "Metric",
+    "trained": "trained in",
+    "card": "Model card",
+    "intendedUse": "Intended use",
+    "data": "Training data",
+    "limits": "Limits",
+    "artifacts": "Artifact SHA-256",
+    "deferred": "Deferred",
+    "promotion": {
+      "unpromoted": "Not promoted",
+      "eligible_for_review": "Eligible for promotion review",
+      "promoted": "Promoted",
+      "rejected": "Rejected"
+    }
+  },
+  "recommendations": {
+    "title": "Evidence-ranked recommendations",
+    "boundary": "Read-only. Relevance comes from current source passages, constraints are applied before ranking, and similar products are spread out. Nothing here changes a product or the store.",
+    "query": "What is the shopper looking for?",
+    "category": "Category",
+    "anyCategory": "Any category",
+    "required": "Must mention",
+    "requiredHint": "Up to five comma-separated terms that the product's evidence must contain.",
+    "submit": "Recommend",
+    "unavailable": "Recommendations are not enabled on this server.",
+    "found": "products ranked",
+    "none": "No product's current evidence matches this request.",
+    "excluded": "Left out",
+    "reasons": {
+      "category": "other category",
+      "required_terms": "missing a required term",
+      "excluded": "excluded by request",
+      "no_matching_evidence": "no matching evidence"
+    },
+    "relevance": "relevance",
+    "lexical": "word match",
+    "dense": "meaning match",
+    "constraints": "Constraints",
+    "because": "Because the evidence says",
+    "page": "page",
+    "matched": "matched"
   }
 }

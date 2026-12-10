@@ -1,0 +1,18 @@
+# Phase 7 lab (CPU). Installed 2026-12-11 into a dedicated target folder, separate from the app:
+#   python3 -m pip install --target ~/.cache/vc-lab-pkgs --index-url https://download.pytorch.org/whl/cpu \
+#     --extra-index-url https://pypi.org/simple -r lab/requirements.txt
+# The app's runtime does not import any of these.
+torch==2.15.0+cpu
+transformers==5.27.0
+peft==0.22.0
+trl==1.20.0
+datasets==5.2.0
+accelerate==1.16.0
+sentence-transformers==6.3.0
+safetensors==0.8.0
+huggingface_hub==2.7.0
+tokenizers==0.23.3
+# The runtime-loaded build; lab/common.py:to_dataset avoids a datasets/dill hashing failure on pyarrow types.
+pyarrow==25.0.1
+numpy==2.5.5
+dill==0.4.1
