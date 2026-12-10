@@ -7,7 +7,8 @@
     "Can I use the lamp outdoors in the rain?": "Supported ('indoor, dry-location use only'), declined: no shared terms beyond 'use' (recall miss, precision-first).",
     "How tall is the Arc Light and how wide is its shade?": "Supported ('32 cm high, 24 cm shade diameter'), declined: 'tall'/'wide' do not match 'high'/'diameter' (recall miss, precision-first).",
     "Can the Forma One be used outdoors?": "Unsupported, answered: two content terms need only one match and 'used' matches 'using' (two-term weakness).",
-    "How loud is the Forma One volume?": "Unsupported, answered: two content terms need only one match and 'volume' appears in the battery passage (two-term weakness)."
+    "How loud is the Forma One volume?": "Unsupported, answered: two content terms need only one match and 'volume' appears in the battery passage (two-term weakness).",
+    "What is the lamp's battery life?": "Unsupported, answered from the Forma One battery passage: products are scoped only by full name, SKU or explicit product_id, so a type word ('lamp') does not exclude other products' evidence (cross-product limitation)."
   },
   "supported": [
     "How many hours of playback does the Forma One battery give?",
@@ -37,7 +38,8 @@
     "Can the headphones be used in the rain?",
     "Can the serum be used in the rain?",
     "Can the Forma One be used outdoors?",
-    "How loud is the Forma One volume?"
+    "How loud is the Forma One volume?",
+    "What is the lamp's battery life?"
   ],
-  "note": "Rule: coverage of at least half the searchable content terms (with policy synonyms), products scoped by name or type noun. Measured 2026-12-10: supported answered 7/10; unsupported declined 13/16; cross-product questions 5/5 declined. Misses listed with reasons."
+  "note": "Rule: coverage of at least half the searchable content terms (with policy synonyms); products scoped only by full name, SKU or explicit product_id. Measured 2026-12-10: supported answered 7/10; unsupported declined 13/17; cross-product questions declined 5/6. Misses listed with reasons; the test fails if one silently changes."
 }

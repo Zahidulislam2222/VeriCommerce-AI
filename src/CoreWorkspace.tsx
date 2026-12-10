@@ -159,12 +159,14 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
   }, [installSnapshot]);
   useEffect(() => { const listener = () => { const next = currentView(); if (next !== 'ask') clearQuestions(); setView(next); }; window.addEventListener('hashchange', listener); return () => window.removeEventListener('hashchange', listener); }, [clearQuestions]);
   useEffect(() => { document.querySelector<HTMLElement>('#core-main h1')?.focus({ preventScroll: true }); }, [view]);
+  const signedInUser = snapshot?.account.user?.id;
   useEffect(() => {
-    if (!recovery) return undefined;
+    // Warn only while the codes are on screen for their owner, not for hidden codes of another account.
+    if (!recovery || recovery.owner !== signedInUser) return undefined;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = phaseCopy.account.recoveryLeaveWarning; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [recovery]);
+  }, [recovery, signedInUser]);
 
   function navigate(next: CoreView) { if (view === 'ask' && next !== 'ask') clearQuestions(); setView(next); window.history.replaceState({}, '', `${appConfig.route.core}#${next}`); window.scrollTo({ top: 0, behavior: 'instant' }); }
   async function perform(label: string, action: () => Promise<void>) {

@@ -64,13 +64,3 @@ def test_weak_terms_still_count_when_they_are_the_whole_question(settings: Any) 
     assert set(engine.terms("Which Bluetooth version is documented?", [])) == {"bluetooth", "version"}
     assert set(engine.terms("What documentation is provided?", [])) == {"documentation", "provided"}
 
-
-def test_product_type_scoping_uses_only_the_head_noun() -> None:
-    from vericommerce_core.repository import product_type_words
-
-    assert product_type_words({"subtitle": "Over-ear headphones · Chalk"}) == {"headphones"}
-    assert product_type_words({"subtitle": "Table lamp · Brushed silver", "product_type": "Lighting"}) == {
-        "lamp",
-        "lighting",
-    }
-    assert product_type_words({"name": "No subtitle"}) == set()
