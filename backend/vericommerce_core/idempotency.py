@@ -80,3 +80,20 @@ def remember(
             (tenant_id, key, route, request_hash, status_code, Jsonb(encoded)),
         )
     return encoded
+
+
+def revise(db: Connection, tenant_id: str, key: str | None, response: dict[str, Any]) -> dict[str, Any]:
+    """Replace a reserved key's stored response once a multi-step write finishes."""
+    encoded: dict[str, Any] = to_jsonable_python(response)
+    if key is not None:
+        db.execute(
+            "UPDATE idempotency_keys SET response=%s WHERE tenant_id=%s AND key=%s",
+            (Jsonb(encoded), tenant_id, key),
+        )
+    return encoded
+
+
+def forget(db: Connection, tenant_id: str, key: str | None) -> None:
+    """Release a reserved key after a failed write so the same key may retry it."""
+    if key is not None:
+        db.execute("DELETE FROM idempotency_keys WHERE tenant_id=%s AND key=%s", (tenant_id, key))

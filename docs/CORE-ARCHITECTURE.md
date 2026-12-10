@@ -245,19 +245,19 @@ frontend `src/config.ts`, proxy values injected from the deployment descriptor.
 | Browser → API (interactive) | 90 s client abort | One automatic snapshot retry; none for writes | Per-session requests per minute; body size limit at proxy and API |
 | Browser job polling | 120 s, 1 s interval | None after timeout | One poll loop per submitted job |
 | Proxy → API | Connect and read timeouts from the deployment descriptor | None | Body size limit |
-| API → database | 5 s connect, 10 s statement | None | Engine connection limit; no pool |
+| API → database | 5 s connect, 10 s statement, 5 s lock wait, 30 s idle in transaction | None | Engine connection limit; no pool |
 | API → password hashing | 2 s queue wait | None | Bounded concurrent hashes |
 | API → Shopify | 10 s per call, 30 s per operation | Up to 3, only on throttling, 1–5 s capped backoff honouring retry-after | 20 pages × 25 items |
 | Worker job | 120 s lease, 30 s heartbeat timeout | 3 attempts, fixed 3 s delay | Per-tenant job quota; fair tenant rotation |
 | Worker → parser | 10 s wall time | None; job-level attempts apply | Upload bytes, pixels, pages, text and result size |
-| Embedding inference | None today | None | Batch size |
+| Embedding inference | 5 s per query, then lexical fallback | None | Batch size; one inference at a time per instance |
 
 Retries do not multiply across layers today: writes are never retried by the
 browser, provider retries stay inside the 30-second operation deadline, and job
-attempts are fenced. Three gaps are known. The 90-second client deadline is far
-above the proposed 5-second interactive objective and there is no server-side
-request deadline or cancellation propagation. Embedding inference has no
-deadline. Lock and idle-in-transaction waits are unbounded.
+attempts are fenced. One gap remains: the 90-second client deadline is far
+above the proposed 5-second interactive objective, and there is no server-side
+request deadline or cancellation propagation. Embedding inference and lock and
+idle-in-transaction waits gained deadlines in the 2026-12-10 resumption gate.
 
 ## Decisions and review triggers
 
@@ -266,12 +266,13 @@ deadline. Lock and idle-in-transaction waits are unbounded.
 | Modular API plus one worker, deployed together | Separately owned services | One release unit; no independent scaling or data ownership | A component needs its own release cadence or scaling, shown by measurement |
 | PostgreSQL for records, job queue, text search and small vectors | Message broker, search engine, vector index or database | One store to operate and back up; queue and search share its capacity | Queue-age or search-latency objective is missed because of database contention, or the corpus outgrows exact candidate scoring |
 | Hand-written SQL with hash-verified migrations | ORM with generated migrations | Explicit SQL and mapping code; full control of locks and policies | Migration volume makes hand-review error-prone |
-| New connection per transaction | Application pool or external pooler | Several connects per request; ceiling set by the engine's connection limit | First workload measurement shows connection time or count as the bottleneck (gate G10) |
+| New connection per transaction | Application pool or external pooler | Measured on 2026-12-10 against local PostgreSQL 17 over loopback TCP (300 runs each): opening a connection per transaction costs p50 12.8 ms / p95 24.1 ms, against 1.5 / 2.0 ms on a reused connection. Tenant context is set transaction-locally and reads empty after commit, so a pool would not carry it across requests | Interactive latency budget is exceeded by connection time, or connections approach the engine limit |
 | Extractive cited answers with a pinned local CPU encoder | Hosted generative model | No per-request provider charge and no data leaving the server; limited synthesis; two recorded relevance misses | Owner-approved budget, provider data review, and a held-out evaluation showing a gain |
 | Compose stack on one shared server | Kubernetes, managed platform services | Single failure domain; manual scaling; lowest cost | An availability objective a single host cannot meet, or a measured capacity ceiling, with approved spend |
+| Unencrypted database transport on the private Compose network | `sslmode=verify-full` with a private certificate authority | Database traffic stays on one host's internal bridge network; PostgreSQL publishes no host port. Encryption would protect only against an attacker already on the host | The database moves to another host or a managed service, or the network is shared with untrusted containers |
 | Opaque server-side sessions in cookies | Self-contained signed tokens | A database read per request; immediate revocation | Read cost becomes material at measured scale |
 | Request-rate counters in PostgreSQL | In-memory cache service | A write on each request; correct across instances | Measured write overhead on the request path |
-| Synchronous bounded store sync inside the request | Durable background job | Simple progress reporting; provider time is spent inside the tenant lock | Already triggered: move provider calls outside the lock and transaction (gate G10) |
+| Synchronous bounded store sync inside the request | Durable background job | Catalog pages and the OAuth code exchange run with no transaction or lock held; products are written in one short transaction after re-checking the connection. Refresh-token rotation stays under the connection row lock because rotated refresh tokens are single-use; that is one provider call bounded by the 10 s timeout | Catalogs beyond the 20 × 25 bound, or sync time beyond the interactive deadline |
 | Local infrastructure state for three small cloud roots | Remote encrypted backend with locking | No concurrent-run protection; protection relies on private storage | Before any persistent cloud resource beyond the reference pieces, or a second operator |
 | Private filesystem for evidence files behind an adapter | Object storage | Tied to the host's disk and backups | Storage growth or a second application host |
 
@@ -281,25 +282,30 @@ measured trigger above and separate cost approval.
 
 ## Known design debts
 
-Found by the 2026-12-10 source audit and scheduled in the roadmap's resumption gate:
+Found by the 2026-12-10 source audit. Status after the resumption-gate work of
+the same day, which is committed but not yet deployed:
 
-- No application logging, request identifier, metrics or traces; database
-  errors become an unlogged 503 and job failures keep only an exception class.
-- Readiness checks database, role and row security. It reports the retrieval
-  mode in its body but stays "ready" when the embedding model failed to load.
-- A request opens three to four database connections; each request also purges
-  rate-limit rows and trims audit rows without supporting indexes.
-- Three in-process limits (password concurrency, benchmark and retrieval locks)
-  apply per instance and would multiply with more API replicas.
-- No idempotency key on client-initiated writes; a retried create can duplicate
-  a draft, relation, evaluation or sync.
-- List endpoints are bounded by quota rather than paginated; three repository
-  paths issue one query per item.
-- Some status columns lack check constraints and four references are validated
-  only in application code.
-- No dead-letter state distinct from failed, no lease renewal for long jobs.
-- The assistant has no off switch, no dedicated quota and no feedback route.
-- Registration reveals whether an address is already registered.
+- Partly resolved: structured JSON logs with request identifiers and a
+  token-protected status check exist. There are still no metrics or traces.
+- Resolved: readiness reports a distinct degraded state when the embedding
+  model is unavailable.
+- Partly resolved: audit trimming and rate-limit purging now have indexes. A
+  request still opens three to four database connections.
+- Open: three in-process limits (password concurrency, benchmark and retrieval
+  locks) apply per instance and would multiply with more API replicas.
+- Resolved: drafts, relations, ingestions, evaluations and store syncs accept an
+  idempotency key.
+- Open: list endpoints are bounded by quota rather than paginated, and three
+  repository paths issue one query per item.
+- Partly resolved: status columns have validated check constraints. Four
+  references are still validated only in application code.
+- Open: there is no dead-letter state distinct from failed, and no lease
+  renewal for long jobs.
+- Resolved: the assistant has an off switch, a dedicated quota and a feedback
+  route.
+- Resolved when email delivery is configured: registration no longer reveals
+  whether an address exists. Without email delivery it keeps the immediate
+  sign-in behaviour.
 
 ## Planned architecture for phases 6–10
 

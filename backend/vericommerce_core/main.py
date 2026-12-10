@@ -404,7 +404,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/evaluations")
     def evaluate(_: EmptyBody, request: Request, tenant_id: Tenant) -> dict[str, Any]:
         dataset = json.loads(config.evaluation_path.read_text())
+        key = idempotency.requested_key(request)
+        request_hash = idempotency.fingerprint("evaluations", {})
         with authorized_transaction(request, tenant_id, "edit") as db:
+            stored = idempotency.replay(db, tenant_id, key, "evaluations", request_hash, config)
+            if stored is not None:
+                return stored
             tenant_lock(db, tenant_id)
             count = db.execute(
                 "SELECT count(*) AS n FROM evaluations WHERE tenant_id=%s", (tenant_id,)
@@ -451,7 +456,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 (tenant_id, result["id"], Jsonb(result)),
             )
             repository.audit(db, tenant_id, "evaluation.completed", result["id"], config)
-            return result
+            return idempotency.remember(db, tenant_id, key, "evaluations", request_hash, 200, result)
 
     @app.get("/api/evaluations")
     def evaluations(tenant_id: Tenant) -> dict[str, Any]:

@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import account_repository as accounts
-from . import repository
+from . import idempotency, repository
 from .database import tenant_lock, transaction
 from .models import EmptyBody
 from .settings import Settings
@@ -166,20 +166,24 @@ def install(app: FastAPI, settings: Settings) -> None:
             "token_hash": saved["session_hash"],
         }
         tenant = identity["active_tenant_id"]
+        # OAuth state names its owner-approved workspace even if another tab
+        # selected a different workspace during the provider redirect. Ownership is checked
+        # before the provider is contacted and again before anything is stored; the code
+        # exchange and identity query run with no transaction or lock held.
         with transaction(settings, tenant) as db:
-            # OAuth state names its owner-approved workspace even if another tab
-            # selected a different workspace during the provider redirect.
             accounts.lock_owner(db, identity, require_active_tenant=False)
-            provider = client()
-            tokens = provider.exchange(shop, code=code)
-            data = provider.graphql(shop, tokens["access_token"], "identity")
-            provider_shop = data.get("shop", {})
-            if (
-                not isinstance(provider_shop, dict)
-                or provider_shop.get("myshopifyDomain") != shop
-                or not str(provider_shop.get("id", "")).startswith("gid://shopify/Shop/")
-            ):
-                raise HTTPException(403, "Shopify store identity verification failed")
+        provider = client()
+        tokens = provider.exchange(shop, code=code)
+        data = provider.graphql(shop, tokens["access_token"], "identity")
+        provider_shop = data.get("shop", {})
+        if (
+            not isinstance(provider_shop, dict)
+            or provider_shop.get("myshopifyDomain") != shop
+            or not str(provider_shop.get("id", "")).startswith("gid://shopify/Shop/")
+        ):
+            raise HTTPException(403, "Shopify store identity verification failed")
+        with transaction(settings, tenant) as db:
+            accounts.lock_owner(db, identity, require_active_tenant=False)
             try:
                 db.execute(
                     "INSERT INTO shopify_bindings(shop,tenant_id,status) VALUES(%s,%s,'connected') "
@@ -224,15 +228,51 @@ def install(app: FastAPI, settings: Settings) -> None:
         )
         return response
 
+    def fetch_catalog(provider: ShopifyClient, shop: str, token: str) -> list[dict[str, Any]]:
+        """Read every catalog page; called with no database transaction or lock held."""
+        cursor = None
+        seen_cursors: set[str] = set()
+        records: list[dict[str, Any]] = []
+        for page in range(settings.shopify_max_pages):
+            variables = {"first": settings.shopify_page_size, "after": cursor}
+            data = provider.graphql(shop, token, "products", variables)
+            products = data.get("products", {})
+            if not isinstance(products, dict) or not isinstance(products.get("nodes"), list):
+                raise HTTPException(502, "Shopify product page is invalid")
+            nodes = products["nodes"]
+            if len(nodes) > settings.shopify_page_size or len(records) + len(nodes) > settings.max_products:
+                raise HTTPException(422, "Store catalog exceeds configured synchronization bounds")
+            for product in nodes:
+                if not isinstance(product, dict):
+                    raise HTTPException(502, "Shopify product is invalid")
+                records.append(product)
+            info = products.get("pageInfo", {})
+            if not isinstance(info, dict) or not isinstance(info.get("hasNextPage"), bool):
+                raise HTTPException(502, "Shopify pagination metadata is invalid")
+            if not info.get("hasNextPage"):
+                return records
+            cursor = info.get("endCursor")
+            if not isinstance(cursor, str) or not cursor or cursor in seen_cursors:
+                raise HTTPException(502, "Shopify pagination cursor is invalid")
+            seen_cursors.add(cursor)
+            if page + 1 == settings.shopify_max_pages:
+                raise HTTPException(422, "Shopify pagination exceeded configured page limit")
+        raise HTTPException(422, "Shopify pagination exceeded configured page limit")
+
     @app.post("/api/shopify/sync")
     def sync(_: EmptyBody, request: Request) -> dict[str, Any]:
         identity = accounts.require_owner(request)
         enabled()
         tenant = identity["active_tenant_id"]
+        key = idempotency.requested_key(request)
+        request_hash = idempotency.fingerprint("shopify.sync", {})
         sync_id = str(uuid4())
-        # History survives a failed provider transaction without partial product import.
+        # History survives a failed provider call without partial product import.
         with transaction(settings, tenant) as db:
             accounts.lock_owner(db, identity)
+            stored = idempotency.replay(db, tenant, key, "shopify.sync", request_hash, settings)
+            if stored is not None:
+                return stored
             db.execute(
                 "INSERT INTO shopify_syncs(tenant_id,id,status) VALUES(%s,%s,'running')", (tenant, sync_id)
             )
@@ -241,7 +281,13 @@ def install(app: FastAPI, settings: Settings) -> None:
                 "(SELECT id FROM shopify_syncs WHERE tenant_id=%s ORDER BY created_at DESC OFFSET %s)",
                 (tenant, tenant, settings.shopify_max_syncs),
             )
+            # Reserving the key with the running sync makes a retry during the fetch report this
+            # run rather than start a second one.
+            running = {"sync": {"id": sync_id, "status": "running", "products": 0}}
+            idempotency.remember(db, tenant, key, "shopify.sync", request_hash, 200, running)
         try:
+            # Short transaction: credential checks and, when due, the single-use refresh-token
+            # rotation, which stays serialized under the connection row lock.
             with transaction(settings, tenant) as db:
                 accounts.lock_owner(db, identity)
                 connection = db.execute(
@@ -255,53 +301,31 @@ def install(app: FastAPI, settings: Settings) -> None:
                     raise HTTPException(409, "Connect a Shopify store before synchronizing")
                 provider = client()
                 token = access_token(db, dict(connection), settings, provider)
-                cursor = None
-                seen_cursors: set[str] = set()
-                imported = 0
-                for page in range(settings.shopify_max_pages):
-                    data = provider.graphql(
-                        connection["shop"],
-                        token,
-                        "products",
-                        {"first": settings.shopify_page_size, "after": cursor},
-                    )
-                    products = data.get("products", {})
-                    if not isinstance(products, dict) or not isinstance(products.get("nodes"), list):
-                        raise HTTPException(502, "Shopify product page is invalid")
-                    nodes = products["nodes"]
-                    if (
-                        len(nodes) > settings.shopify_page_size
-                        or imported + len(nodes) > settings.max_products
-                    ):
-                        raise HTTPException(422, "Store catalog exceeds configured synchronization bounds")
-                    for product in nodes:
-                        if not isinstance(product, dict):
-                            raise HTTPException(502, "Shopify product is invalid")
-                        apply_record(
-                            db, tenant, product, timestamp(product.get("updatedAt")), False, settings
-                        )
-                    imported += len(nodes)
-                    info = products.get("pageInfo", {})
-                    if not isinstance(info, dict) or not isinstance(info.get("hasNextPage"), bool):
-                        raise HTTPException(502, "Shopify pagination metadata is invalid")
-                    if not info.get("hasNextPage"):
-                        break
-                    cursor = info.get("endCursor")
-                    if not isinstance(cursor, str) or not cursor or cursor in seen_cursors:
-                        raise HTTPException(502, "Shopify pagination cursor is invalid")
-                    seen_cursors.add(cursor)
-                    if page + 1 == settings.shopify_max_pages:
-                        raise HTTPException(422, "Shopify pagination exceeded configured page limit")
+                shop = str(connection["shop"])
+            records = fetch_catalog(provider, shop, token)
+            # Products are written only if the same store is still connected after the fetch.
+            with transaction(settings, tenant) as db:
+                accounts.lock_owner(db, identity)
+                current = db.execute(
+                    "SELECT status,shop FROM shopify_connections WHERE tenant_id=%s FOR UPDATE", (tenant,)
+                ).fetchone()
+                if not current or current["status"] != "connected" or current["shop"] != shop:
+                    raise HTTPException(409, "The store connection changed during the sync; run it again")
+                for product in records:
+                    apply_record(db, tenant, product, timestamp(product.get("updatedAt")), False, settings)
                 db.execute(
                     "UPDATE shopify_syncs SET status='completed',products=%s WHERE tenant_id=%s AND id=%s",
-                    (imported, tenant, sync_id),
+                    (len(records), tenant, sync_id),
                 )
                 repository.audit(db, tenant, "shopify.sync_completed", sync_id, settings)
+                result = {"sync": {"id": sync_id, "status": "completed", "products": len(records)}}
+                return idempotency.revise(db, tenant, key, result)
         except HTTPException as exc:
             with transaction(settings, tenant) as db:
                 db.execute(
                     "UPDATE shopify_syncs SET status='failed' WHERE tenant_id=%s AND id=%s", (tenant, sync_id)
                 )
+                idempotency.forget(db, tenant, key)
                 if exc.status_code == 409 and "credentials" in str(exc.detail):
                     db.execute(
                         "UPDATE shopify_connections SET status='reconnect_required',updated_at=now() "
@@ -309,7 +333,6 @@ def install(app: FastAPI, settings: Settings) -> None:
                         (tenant,),
                     )
             raise
-        return {"sync": {"id": sync_id, "status": "completed", "products": imported}}
 
     @app.get("/api/shopify/export")
     def export(request: Request) -> dict[str, Any]:
