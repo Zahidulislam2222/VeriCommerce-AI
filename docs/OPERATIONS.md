@@ -136,9 +136,9 @@ Locally tested on 2026-12-10 (`test_mfa_key_rotation_keeps_factors_and_codes_wor
 
 ## Publishing kill switch
 
-Pausing stops every store write before it is sent; it does not undo writes already made.
+Pausing stops every store write that has not been sent yet: the worker reads the flag when a job starts and again in the commit just before the write request. A request already on its way to Shopify cannot be recalled, and pausing does not undo writes already made.
 
-1. Pause: `POST /api/ops/publishing` with `{"paused": true}` and `Authorization: Bearer <publishing token>` (digest in `VC_OPS_PUBLISHING_TOKEN_SHA256`). Confirming new changes is refused; queued changes end as `failed` with "paused before sending; nothing was sent".
+1. Pause: `POST /api/ops/publishing` with `{"paused": true}` and `Authorization: Bearer <publishing token>` (digest in `VC_OPS_PUBLISHING_TOKEN_SHA256`). Confirming new changes is refused; a queued publish ends as `failed` with "Publishing was paused by the operator; nothing was sent", and a queued reversal returns to the status it started from with the same reason. If an earlier attempt may already have written, the change is marked `unknown` for a person to reconcile instead.
 2. Check: `GET /api/ops/status` shows `publishing.paused`.
 3. Resume with `{"paused": false}`. Refused changes are not resent automatically; approvers review them again.
 4. To stop publishing entirely, set `VC_PUBLISHING_ENABLED=false` and restart, or revoke the publisher app's installation on the store.

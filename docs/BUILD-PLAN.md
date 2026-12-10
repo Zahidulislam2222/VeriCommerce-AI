@@ -7,18 +7,18 @@ compared the repository, records and running application with the owner's
 engineering baseline. This section is the current reading of the plan; dated
 ledgers below it are history and keep their original wording.
 
-| Phase | Status on 2026-12-10 | What still blocks "complete" |
+| Phase | Status (phases 1–5 on 2026-12-10, phases 6–10 on 2026-12-11) | What still blocks "complete" |
 |---|---|---|
 | 1 Foundation | Application live; exit clauses met | Account recovery, email verification and administrator MFA are absent (moved into the resumption gate and Phase 6 entry). |
 | 2 Evidence ingestion | Application live; exit clauses met with agent review | Independent human label validation; automatic backup schedule and retention. |
 | 3 Shopify read-only | Application live; exit clauses met | None for read-only scope. Store credentials must be re-verified after the pause. |
 | 4 Retrieval and context | Application live; exit clauses met on a synthetic corpus | Cloud run was a three-case smoke, not a quality benchmark. Two of 40 held-out assistant tasks miss in the all-products scope. |
 | 5 Graph and content review | Application live; one clause covered by agent review | Human accessibility/label review; graph-versus-hybrid comparison needs a relational evaluation set that does not exist yet. |
-| 6 Approval and publishing | Not started | Resumption gate; owner actions listed below. |
-| 7 Model training | Not started | Free training hardware must actually be available. |
-| 8 Recommendations and research | Not started | Depends on Phase 7 artifacts. |
-| 9 Operational hardening | Not started | Several items are pulled forward into the resumption gate because they must exist before the first store write. |
-| 10 Release evidence and handover | Not started | All mandatory earlier gates. |
+| 6 Approval and publishing | Implemented, reviewed and deployed switched off (release `20261211-phase9-01`); every flow tested against a fake store, including stalls, lost responses and a mid-job pause | The real-store run: a publisher app with `write_products` installed on the disposable development store, and the owner's kill-switch policy. |
+| 7 Model training | Run on the local CPU: embedding fine-tune, ranker comparison and a decision LoRA; all published unpromoted with a 96-task challenge set | No adapter beats its comparison on unseen wording and missing evidence by the promotion rule yet; preference tuning and the simulator results are recorded when their runs finish. |
+| 8 Recommendations and research | Implemented with keyword and bounded hybrid scoring, own rate limit; deployed switched off | Switching it on is a release decision after the final review. |
+| 9 Operational hardening | Measured on the build PC: worker pickup, query plans at 1,000 workspaces, restore to a serving API, three failure drills; live runtime database password rotated with the old value proven rejected | Load envelope measurement; alert channel and retention decisions (owner). |
+| 10 Release evidence and handover | In progress: clean-clone handover test by a fresh agent passed with documented doc fixes | Final review, tag, readiness reassessment. |
 
 Five separately recorded sequential phase deployments were part of the original
 plan for phases 1–5. They were delivered as integrated releases instead. That

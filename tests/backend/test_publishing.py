@@ -855,3 +855,31 @@ def test_a_job_whose_lease_ran_out_before_writing_is_retried_not_marked_finished
         record["status"] == "succeeded" and len(store.writes) == 1,
         "retried once and published: " + str(record),
     )
+
+
+def test_a_pause_set_after_the_job_started_still_stops_the_write(setup: Any) -> None:
+    """Found in the handover review: the pause flag was read once at job start, so a job already past
+    that check wrote anyway. It is now read again in the commit that precedes the write."""
+    from vericommerce_core import jobs
+    from vericommerce_core.database import transaction
+
+    client, settings, store, tenant = setup
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+
+    def pause() -> None:
+        # The operator pauses while the worker is reading the store, after its start-of-job check.
+        with transaction(settings) as db:
+            db.execute("UPDATE ops_flags SET enabled=true WHERE name='publishing_paused'")
+
+    store.before_read = pause
+    try:
+        expect(jobs.process_one(settings) is True, "the job ran")
+        record = publication(client, identity)
+        expect(store.writes == [], "nothing was written after the pause")
+        expect(record["status"] == "failed" and "paused" in record["error"], str(record))
+        expect("nothing was sent" in record["error"], "and the record says so: " + str(record))
+    finally:
+        with transaction(settings) as db:
+            db.execute("UPDATE ops_flags SET enabled=false WHERE name='publishing_paused'")

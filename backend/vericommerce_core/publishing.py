@@ -571,15 +571,25 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
                 "AND lease_until>clock_timestamp() FOR UPDATE",
                 (tenant_id, job["id"], attempt),
             ).fetchone()
+            # Read the pause flag again in the commit that precedes the write: the operator may have
+            # paused while this job read the store. A request already sent cannot be recalled.
+            paused_now = bool(claim) and publishing_paused(db)
             marked = (
                 db.execute(
                     "UPDATE publications SET write_attempted=true WHERE tenant_id=%s AND id=%s AND status=%s "
                     "RETURNING id",
                     (tenant_id, publication_id, working),
                 ).fetchone()
-                if claim
+                if claim and not paused_now
                 else None
             )
+        if paused_now:
+            reason = "Publishing was paused by the operator"
+            if earlier_write:
+                outcome, message = UNKNOWN[kind], reason + " during a retry. " + UNKNOWN_MESSAGE
+            else:
+                outcome, message = unsent(kind, publication, reason)
+            return finish(settings, tenant_id, job, attempt, working, outcome, None, message)
         if marked is None:
             return {"publication_id": publication_id, "status": "fenced"}
         sent = True

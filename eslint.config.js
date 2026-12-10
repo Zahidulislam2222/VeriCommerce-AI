@@ -4,7 +4,7 @@ import hooks from 'eslint-plugin-react-hooks';
 import refresh from 'eslint-plugin-react-refresh';
 
 export default tseslint.config(
-  { ignores: ['dist/**', '_live_server/**', 'node_modules/**', '.tools/**', '.cache/**', 'memory/**', '.claude/**', 'local-tests/**', 'test-results/**', 'playwright-report/**'] },
+  { ignores: ['dist/**', '_live_server/**', 'node_modules/**', '.tools/**', '.cache/**', 'backend/.venv/**', '.venv/**', 'memory/**', '.claude/**', 'local-tests/**', 'test-results/**', 'playwright-report/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
