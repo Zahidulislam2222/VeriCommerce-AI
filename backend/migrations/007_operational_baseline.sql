@@ -53,8 +53,8 @@ $$;
 REVOKE ALL ON FUNCTION ops_job_summary() FROM PUBLIC;
 
 ALTER TABLE accounts ADD COLUMN email_verified_at timestamptz;
--- Accounts created before verification existed are grandfathered once, at upgrade time.
-UPDATE accounts SET email_verified_at=created_at WHERE email_verified_at IS NULL;
+-- Accounts created before verification existed are NOT treated as verified: the earlier demo
+-- accepted any address unchecked, so each must confirm it once (at next sign-in when email is on).
 ALTER TABLE account_sessions ADD COLUMN mfa_verified_at timestamptz;
 
 CREATE TABLE email_tokens (

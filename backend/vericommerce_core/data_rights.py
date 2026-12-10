@@ -26,18 +26,40 @@ from .security import rate_limit
 from .settings import Settings, get_settings
 
 # Every workspace table is exported in full for workspaces the account owns, except sealed
-# credentials. Each workspace is quota-bounded. Uploaded files are listed, not embedded.
+# credentials. Each workspace is quota-bounded. Binary columns (uploaded files) are listed by
+# size as `<column>_bytes`, not embedded; the files stay downloadable from the workspace.
 EXPORT_EXCLUDED_COLUMNS = {"shopify_connections": {"encrypted_tokens"}}
+
+
+def export_columns(db: Connection, table: str) -> sql.Composable:
+    columns = db.execute(
+        "SELECT column_name,data_type FROM information_schema.columns "
+        "WHERE table_schema=current_schema() AND table_name=%s ORDER BY ordinal_position",
+        (table,),
+    ).fetchall()
+    hidden = EXPORT_EXCLUDED_COLUMNS.get(table, set())
+    selected: list[sql.Composable] = []
+    for column in columns:
+        name = column["column_name"]
+        if name in hidden:
+            continue
+        if column["data_type"] == "bytea":
+            size = sql.SQL("octet_length({}) AS {}")
+            selected.append(size.format(sql.Identifier(name), sql.Identifier(name + "_bytes")))
+        else:
+            selected.append(sql.Identifier(name))
+    if not selected:
+        raise RuntimeError(f"No exportable columns visible for {table}")
+    return sql.SQL(",").join(selected)
 
 
 def workspace_export(db: Connection, tenant: str) -> dict[str, Any]:
     result: dict[str, Any] = {"tenant_id": tenant}
     for table in TENANT_TABLES:
-        rows = db.execute(
-            sql.SQL("SELECT * FROM {} WHERE tenant_id=%s").format(sql.Identifier(table)), (tenant,)
-        ).fetchall()
-        hidden = EXPORT_EXCLUDED_COLUMNS.get(table, set())
-        result[table] = [{key: value for key, value in row.items() if key not in hidden} for row in rows]
+        query = sql.SQL("SELECT {} FROM {} WHERE tenant_id=%s").format(
+            export_columns(db, table), sql.Identifier(table)
+        )
+        result[table] = db.execute(query, (tenant,)).fetchall()
     result["member_invitations"] = db.execute(
         "SELECT email,role,created_at FROM member_invitations WHERE tenant_id=%s", (tenant,)
     ).fetchall()

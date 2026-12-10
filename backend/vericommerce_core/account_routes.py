@@ -175,7 +175,7 @@ def install(app: FastAPI, settings: Settings) -> None:
                 tenant = accounts.create_tenant(db, account_id, body.tenant_name, settings)
                 token = None
                 if not settings.smtp_enabled:
-                    accounts.accept_invitations(db, account_id, email, settings)
+                    accounts.accept_invitations(db, account_id, settings)
                     token = accounts.create_session(db, account_id, tenant, settings)
         except psycopg.errors.UniqueViolation:
             if not settings.smtp_enabled:
@@ -207,7 +207,7 @@ def install(app: FastAPI, settings: Settings) -> None:
                 (account_id,),
             ).fetchone()
             if row:
-                accounts.accept_invitations(db, str(account_id), row["email"], settings)
+                accounts.accept_invitations(db, str(account_id), settings)
         return {"verified": True}
 
     @app.post("/api/auth/verify/resend", status_code=202)
@@ -275,7 +275,7 @@ def install(app: FastAPI, settings: Settings) -> None:
         with transaction(settings) as db:
             old = request.cookies.get(settings.account_cookie_name, "")
             db.execute("DELETE FROM account_sessions WHERE token_hash=%s", (accounts.hashed(old),))
-            accounts.accept_invitations(db, str(account["id"]), body.email, settings)
+            accounts.accept_invitations(db, str(account["id"]), settings)
             membership = db.execute(
                 "SELECT tenant_id FROM memberships WHERE account_id=%s ORDER BY tenant_id LIMIT 1",
                 (account["id"],),
@@ -350,7 +350,7 @@ def install(app: FastAPI, settings: Settings) -> None:
             codes = protection.new_recovery_codes()
             db.execute(
                 "UPDATE account_mfa SET enabled_at=now(),recovery_codes=%s WHERE account_id=%s",
-                ([protection.digest(code) for code in codes], identity["id"]),
+                ([protection.recovery_digest(code, settings) for code in codes], identity["id"]),
             )
             # Other signed-in devices must confirm the new factor; only this session is verified.
             db.execute(

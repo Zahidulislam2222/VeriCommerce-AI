@@ -262,6 +262,7 @@ def install(app: FastAPI, settings: Settings) -> None:
     @app.post("/api/shopify/sync")
     def sync(_: EmptyBody, request: Request) -> dict[str, Any]:
         identity = accounts.require_owner(request)
+        accounts.require_recent_mfa(identity, settings)
         enabled()
         tenant = identity["active_tenant_id"]
         key = idempotency.requested_key(request)

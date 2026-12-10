@@ -244,10 +244,19 @@ def invitations(db: Connection, tenant: str) -> list[dict[str, Any]]:
     )
 
 
-def accept_invitations(db: Connection, account_id: str, email: str, settings: Settings) -> None:
-    """Turn pending invitations for a confirmed address into memberships, within member limits."""
+def accept_invitations(db: Connection, account_id: str, settings: Settings) -> None:
+    """Turn pending invitations for a confirmed address into memberships, within member limits.
+
+    An unconfirmed address never accepts an invitation (anyone could have registered it), except
+    in the explicit test/demo mode without email (`account_email_required=False`).
+    """
+    account = db.execute(
+        "SELECT email,email_verified_at FROM accounts WHERE id=%s FOR UPDATE", (account_id,)
+    ).fetchone()
+    if account is None or (account["email_verified_at"] is None and settings.account_email_required):
+        return
     rows = db.execute(
-        "DELETE FROM member_invitations WHERE email=%s RETURNING tenant_id,role", (email.lower(),)
+        "DELETE FROM member_invitations WHERE email=%s RETURNING tenant_id,role", (account["email"].lower(),)
     ).fetchall()
     for row in rows:
         count = db.execute(

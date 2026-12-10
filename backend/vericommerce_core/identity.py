@@ -85,6 +85,15 @@ def is_recovery_code(code: str) -> bool:
     return len(code) == 11 and code[5] == "-"
 
 
+def recovery_digest(code: str, settings: Settings) -> str:
+    """HMAC keyed by the MFA encryption key, so a database copy alone cannot test guesses."""
+    if settings.mfa_encryption_key is None:
+        raise RuntimeError("VC_MFA_ENCRYPTION_KEY is required for recovery codes")
+    secret = settings.mfa_encryption_key.get_secret_value().encode()
+    key = hashlib.sha256(b"vericommerce-recovery-codes:" + secret)
+    return hmac.new(key.digest(), code.strip().lower().encode(), hashlib.sha256).hexdigest()
+
+
 def seal(secret: bytes, settings: Settings) -> str:
     return fernet(settings).encrypt(secret).decode()
 
@@ -119,7 +128,7 @@ def accept_code(db: Connection, account_id: str, code: str, settings: Settings, 
         used = db.execute(
             "UPDATE account_mfa SET recovery_codes=array_remove(recovery_codes,%s) "
             "WHERE account_id=%s AND %s=ANY(recovery_codes) RETURNING 1",
-            (digest(code.lower()), account_id, digest(code.lower())),
+            (recovery_digest(code, settings), account_id, recovery_digest(code, settings)),
         ).fetchone()
         return used is not None
     step = totp_step(unseal(row["encrypted_secret"], settings), code, settings)

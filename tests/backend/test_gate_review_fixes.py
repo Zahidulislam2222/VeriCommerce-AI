@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import io
 import sys
 import uuid
 from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from PIL import Image
 from pydantic import SecretStr
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -103,18 +107,46 @@ def test_export_contains_every_workspace_table(settings: Any) -> None:
 
     with make_client(settings) as client:
         register_owner(client)
-        client.post(
-            "/api/ingestions",
-            json={"products": [{"id": "export-lamp", "name": "Export Lamp"}], "sources": []},
+        catalog = client.post(
+            "/api/uploads",
+            json={
+                "source_id": "export-catalog",
+                "filename": "catalog.json",
+                "media_type": "application/json",
+                "version": "1",
+                "content_base64": base64.b64encode(settings.seed_path.read_bytes()).decode(),
+            },
         )
-        # Finish the queued ingestion so no stray job is left for other tests' workers.
+        expect(catalog.status_code == 202, catalog.text)
+        # Finish queued work so no stray job is left for other tests' workers.
         from vericommerce_core import jobs
 
         while jobs.process_one(settings):
             pass
+        image = io.BytesIO()
+        Image.new("RGB", (4, 4), (200, 30, 30)).save(image, format="PNG")
+        uploaded = client.post(
+            "/api/uploads",
+            json={
+                "product_id": "forma-one",
+                "source_id": "export-photo",
+                "filename": "photo.png",
+                "media_type": "image/png",
+                "version": "1",
+                "content_base64": base64.b64encode(image.getvalue()).decode(),
+            },
+        )
+        expect(uploaded.status_code == 202, uploaded.text)
+        while jobs.process_one(settings):
+            pass
         tenant = client.get("/api/auth/me").json()["active_tenant_id"]
-        document = client.get("/api/auth/account/export").json()
+        response = client.get("/api/auth/account/export")
+        expect(response.status_code == 200, f"export with a binary upload: {response.status_code}")
+        document = response.json()
     exported = document["owned_workspaces"][0]
+    files = {item["source_id"]: item for item in exported["evidence_uploads"]}
+    expect(files["export-photo"]["content_bytes"] == len(image.getvalue()), "file listed by size")
+    expect(all("content" not in item for item in files.values()), "file bytes are not embedded")
     with transaction(settings, tenant) as db:
         for table in TENANT_TABLES:
             query = sql.SQL("SELECT count(*) AS n FROM {} WHERE tenant_id=%s").format(sql.Identifier(table))
@@ -126,12 +158,14 @@ def test_export_contains_every_workspace_table(settings: Any) -> None:
 
 
 def test_recovery_codes_work_once_and_mfa_changes_reset_other_sessions(settings: Any) -> None:
-    with make_client(settings) as first:
+    # Every app instance of one deployment shares the MFA key; make_client would generate a new one.
+    shared = {"mfa_encryption_key": SecretStr(Fernet.generate_key().decode())}
+    with make_client(settings, **shared) as first:
         email = register_owner(first)
         activated = enrol(first)
         codes = activated["recovery_codes"]
         expect(len(codes) == 10 and len(set(codes)) == 10, "ten distinct recovery codes")
-        with make_client(settings) as second:
+        with make_client(settings, **shared) as second:
             second.post("/api/auth/login", json={"email": email, "password": PASSWORD})
             expect(
                 second.get("/api/auth/me").json().get("mfa_pending") is True,
@@ -208,3 +242,55 @@ def test_unsupported_question_across_all_products_abstains(client: Any) -> None:
     expect(unsupported.status_code == 200 and unsupported.json()["abstained"], unsupported.text[:300])
     expect(supported.status_code == 200 and not supported.json()["abstained"], supported.text[:300])
     expect(fresh_password() != fresh_password(), "helper import used")
+
+
+def test_store_sync_requires_a_recent_second_factor(settings: Any) -> None:
+    with make_client(settings, mfa_required_privileged=True) as client:
+        register_owner(client)
+        refused = client.post("/api/shopify/sync", json={}, headers={"Idempotency-Key": str(uuid.uuid4())})
+    expect(refused.status_code == 403 and refused.headers.get("x-mfa-required") == "enrol", refused.text)
+
+
+def test_unconfirmed_address_never_accepts_an_invitation(settings: Any) -> None:
+    from vericommerce_core.database import transaction
+
+    with make_client(settings) as squatter:
+        address = register_owner(squatter)  # email-off test registration: address never confirmed
+    strict = {"account_email_required": True, "registration_enabled": False}
+    with make_client(settings, **strict) as owner:
+        owner_email = f"owner-{uuid.uuid4().hex[:8]}@example.test"
+        with make_client(settings) as setup:
+            setup.post("/api/auth/register", json={"email": owner_email, "password": PASSWORD})
+        with transaction(settings) as db:
+            db.execute("UPDATE accounts SET email_verified_at=now() WHERE email=%s", (owner_email,))
+        owner.post("/api/auth/login", json={"email": owner_email, "password": PASSWORD})
+        workspace = owner.get("/api/auth/me").json()["active_tenant_id"]
+        invited = owner.post("/api/auth/members", json={"email": address, "role": "owner"})
+        expect(invited.status_code == 200, invited.text)
+    with make_client(settings, **strict) as squatter:
+        signed_in = squatter.post("/api/auth/login", json={"email": address, "password": PASSWORD})
+        memberships = {item["tenant_id"] for item in signed_in.json()["memberships"]}
+    expect(workspace not in memberships, "an unconfirmed address does not join through an invitation")
+    with transaction(settings) as db:
+        pending = db.execute(
+            "SELECT 1 FROM member_invitations WHERE tenant_id=%s AND email=%s", (workspace, address)
+        ).fetchone()
+    expect(pending is not None, "the invitation stays pending for the real owner of the address")
+
+
+def test_recovery_codes_are_stored_as_keyed_digests(settings: Any) -> None:
+    from vericommerce_core.database import transaction
+
+    with make_client(settings) as client:
+        email = register_owner(client)
+        codes = enrol(client)["recovery_codes"]
+    with transaction(settings) as db:
+        row = db.execute(
+            "SELECT m.recovery_codes FROM account_mfa m "
+            "JOIN accounts a ON a.id=m.account_id WHERE a.email=%s",
+            (email,),
+        ).fetchone()
+    stored = set(row["recovery_codes"]) if row else set()
+    expect(len(stored) == 10, "ten digests stored")
+    expect(not stored & {hashlib.sha256(code.encode()).hexdigest() for code in codes}, "not a bare SHA-256")
+    expect(not stored & set(codes), "codes are never stored in plain text")
