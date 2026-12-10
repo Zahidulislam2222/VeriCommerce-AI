@@ -50,7 +50,9 @@ def test_development_questions_answer_or_abstain_as_documented(client: Any, sett
             for question in questions:
                 result = engine.answer(db, tenant_id, SearchInput(query=question))
                 assert result["retrieval"]["method"] == "hybrid_rrf", result["retrieval"]
-                if result["abstained"] is not expected_abstain and question not in CASES["known_misses"]:
+                correct = result["abstained"] is expected_abstain
+                # Recorded misses must still miss: a fixed one means the record (and counts) need updating.
+                if correct == (question in CASES["known_misses"]):
                     wrong.append(question)
     assert not wrong, wrong
 
@@ -61,3 +63,14 @@ def test_weak_terms_still_count_when_they_are_the_whole_question(settings: Any) 
     engine = RetrievalEngine(settings)
     assert set(engine.terms("Which Bluetooth version is documented?", [])) == {"bluetooth", "version"}
     assert set(engine.terms("What documentation is provided?", [])) == {"documentation", "provided"}
+
+
+def test_product_type_scoping_uses_only_the_head_noun() -> None:
+    from vericommerce_core.repository import product_type_words
+
+    assert product_type_words({"subtitle": "Over-ear headphones · Chalk"}) == {"headphones"}
+    assert product_type_words({"subtitle": "Table lamp · Brushed silver", "product_type": "Lighting"}) == {
+        "lamp",
+        "lighting",
+    }
+    assert product_type_words({"name": "No subtitle"}) == set()

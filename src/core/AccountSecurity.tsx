@@ -43,7 +43,7 @@ export function AccountSecurity({ account, busy, run, onIdentityChange, recovery
     <p>{copy.account.emailState}: {account.email_verified ? copy.account.emailConfirmed : copy.account.emailUnconfirmed}</p>
     <p>{mfa.enabled ? `${copy.account.mfaOn} ${mfa.recent ? copy.account.mfaRecent : copy.account.mfaStale}` : copy.account.mfaOff}</p>
     {message && <p role="status">{message}</p>}
-    {recoveryCodes && <div className="phase-stack"><h3>{copy.account.recoveryTitle}</h3><p>{copy.account.recoveryNote}</p>
+    {recoveryCodes && <div className="phase-stack"><p role="status">{mfa.enabled ? copy.account.mfaEnabled : ''}</p><h3>{copy.account.recoveryTitle}</h3><p>{copy.account.recoveryNote}</p>
       <ul className="phase-secret" aria-label={copy.account.recoveryTitle}>{recoveryCodes.map((item) => <li key={item}><code>{item}</code></li>)}</ul>
       <button className="button button-outline" disabled={busy} onClick={() => onRecoveryCodes(null)}>{copy.account.recoverySaved}</button></div>}
     {!mfa.enabled && !enrolment && !recoveryCodes && <form onSubmit={(event) => { event.preventDefault(); run(async () => { const secret = password; setPassword(''); setEnrolment(await post<Enrolment>(`${auth}/mfa/enroll`, { password: secret })); }); }}>

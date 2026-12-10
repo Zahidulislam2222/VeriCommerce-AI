@@ -297,7 +297,29 @@ def eligible_products(
         for row in matching
         if row["fields"].get("name") and str(row["fields"]["name"]).casefold() in query.casefold()
     ]
-    return named or [row["id"] for row in matching]
+    if named:
+        return named
+    # A product type word ("lamp", "headphones") names the product as clearly as its title does:
+    # evidence about another product must not answer for it. Only types that single out some
+    # products (not all of them) narrow the set.
+    typed = [row["id"] for row in matching if product_type_words(row["fields"]) & query_tokens]
+    if typed and len(typed) < len(matching):
+        return typed
+    return [row["id"] for row in matching]
+
+
+def product_type_words(fields: dict[str, Any]) -> set[str]:
+    """Head nouns of the subtitle's first part ("Table lamp · Brushed silver" → lamp) and product type.
+
+    Only the last word: modifiers such as "over" in "Over-ear headphones" are ordinary words.
+    """
+    words: set[str] = set()
+    for key in ("subtitle", "product_type"):
+        value = fields.get(key)
+        if isinstance(value, str) and value:
+            tokens = re.findall(r"[a-z0-9]+", re.split(r"[·|,]", value.casefold())[0])
+            words.update(tokens[-1:])
+    return words
 
 
 def sources(db: Connection, tenant_id: str) -> list[dict[str, Any]]:
