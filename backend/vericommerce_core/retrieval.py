@@ -146,43 +146,7 @@ class RetrievalEngine:
             return {"method": self.status()["method"], "results": [], "retrieval": self.status()}
         scores = dict(lexical)
         method = self.status()["method"]
-        deadline = time.monotonic() + self.settings.embedding_query_timeout_seconds
-        query_vector = None
-        wait = self.settings.embedding_query_timeout_seconds
-        if self.model is not None and self.lock.acquire(timeout=wait):
-            try:
-                missing = [
-                    p
-                    for p in passages
-                    if p["embedding"] is None or p["embedding_revision"] != self.settings.embedding_revision
-                ]
-                size = self.settings.embedding_batch_size
-                complete = True
-                for offset in range(0, len(missing), size):
-                    # Bounded per request: unfinished passages are embedded by later requests.
-                    if time.monotonic() >= deadline:
-                        complete = False
-                        break
-                    batch = missing[offset : offset + size]
-                    vectors = list(self.model.embed([p["text"] for p in batch], batch_size=size))
-                    for passage, vector in zip(batch, vectors, strict=True):
-                        passage["embedding"] = vector.tolist()
-                        db.execute(
-                            "UPDATE passages SET embedding=%s,embedding_revision=%s "
-                            "WHERE tenant_id=%s AND id=%s",
-                            (
-                                vector.tolist(),
-                                self.settings.embedding_revision,
-                                tenant_id,
-                                passage["passage_id"],
-                            ),
-                        )
-                if complete and time.monotonic() < deadline:
-                    query_vector = np.array(
-                        next(iter(self.model.query_embed(request.query))), dtype=np.float32
-                    )
-            finally:
-                self.lock.release()
+        query_vector = self.query_vector(db, tenant_id, passages, request.query)
         if self.model is not None and query_vector is None:
             method = "lexical_deadline_fallback"
         if query_vector is not None:
@@ -205,6 +169,44 @@ class RetrievalEngine:
             "results": [{**citation(by_id[identity]), "score": scores[identity]} for identity in ranked],
             "retrieval": self.status(),
         }
+
+    def query_vector(self, db: Connection, tenant_id: str, passages: list[dict[str, Any]], query: str) -> Any:
+        """Embed `query` once every passage in `passages` has a current vector, or return None.
+
+        Bounded by one wait for the model and one deadline. Vectors computed here are stored, so a
+        request that runs out of time leaves less work for the next one instead of repeating it.
+        """
+        if self.model is None:
+            return None
+        wait = self.settings.embedding_query_timeout_seconds
+        deadline = time.monotonic() + wait
+        if not self.lock.acquire(timeout=wait):
+            return None
+        try:
+            missing = [
+                p
+                for p in passages
+                if p["embedding"] is None or p["embedding_revision"] != self.settings.embedding_revision
+            ]
+            size = self.settings.embedding_batch_size
+            for offset in range(0, len(missing), size):
+                # Bounded per request: unfinished passages are embedded by later requests.
+                if time.monotonic() >= deadline:
+                    return None
+                batch = missing[offset : offset + size]
+                vectors = list(self.model.embed([p["text"] for p in batch], batch_size=size))
+                for passage, vector in zip(batch, vectors, strict=True):
+                    passage["embedding"] = vector.tolist()
+                    passage["embedding_revision"] = self.settings.embedding_revision
+                    db.execute(
+                        "UPDATE passages SET embedding=%s,embedding_revision=%s WHERE tenant_id=%s AND id=%s",
+                        (vector.tolist(), self.settings.embedding_revision, tenant_id, passage["passage_id"]),
+                    )
+            if time.monotonic() >= deadline:
+                return None
+            return np.array(next(iter(self.model.query_embed(query))), dtype=np.float32)
+        finally:
+            self.lock.release()
 
     def answer(self, db: Connection, tenant_id: str, request: SearchInput) -> dict[str, Any]:
         search = self.search(db, tenant_id, request)

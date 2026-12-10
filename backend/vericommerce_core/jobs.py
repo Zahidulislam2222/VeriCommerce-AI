@@ -100,10 +100,10 @@ def create_draft(
 
 def process_one(settings: Settings) -> bool:
     with transaction(settings) as db:
+        # Only workspaces with work to do (migration 009), least recently visited first.
         tenants = db.execute(
-            "SELECT tenant_id FROM demo_sessions WHERE expires_at>now() "
-            "ORDER BY last_worker_scan_at NULLS FIRST,created_at,tenant_id LIMIT %s",
-            (settings.worker_tenant_batch,),
+            "SELECT tenant_id FROM worker_ready_tenants(%s,%s)",
+            (settings.worker_tenant_batch, settings.worker_max_attempts),
         ).fetchall()
     for tenant in tenants:
         tenant_id = str(tenant["tenant_id"])
@@ -145,6 +145,18 @@ def process_one(settings: Settings) -> bool:
 
                 attempt = job["attempts"] + 1
                 outcome = run_job(settings, tenant_id, job, attempt)
+                if outcome.get("status") == "fenced":
+                    # This attempt lost its claim or its lease ran out before the write. Recording it
+                    # as finished would leave the change in flight forever; leave the job as it is so
+                    # the expired lease is reclaimed (or swept and settled) on a later pass.
+                    log(
+                        logging.WARNING,
+                        "job.fenced",
+                        job_id=str(job["id"]),
+                        kind=job["kind"],
+                        attempt=attempt,
+                    )
+                    return True
                 with transaction(settings, tenant_id) as db:
                     db.execute(
                         "UPDATE jobs SET status='succeeded',result=%s,error=NULL,lease_until=NULL "

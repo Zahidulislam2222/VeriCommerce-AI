@@ -42,6 +42,7 @@ class FakeStore:
         self.grants = 0
         self.scope = "read_products,write_products"
         self.read_timeouts = 0  # reads that time out (store unreachable)
+        self.before_read: Any = None  # called once before the next value read (simulates a stall)
 
     def product(self) -> dict[str, Any]:
         return {
@@ -93,6 +94,9 @@ class FakeStore:
             products = {"nodes": [self.product()], "pageInfo": {"hasNextPage": False}}
             return httpx.Response(200, json={"data": {"products": products}}, headers=version)
         if "VeriCommerceProductValue" in query:
+            if self.before_read is not None:
+                hook, self.before_read = self.before_read, None
+                hook()
             if self.read_timeouts:
                 self.read_timeouts -= 1
                 raise httpx.ReadTimeout("simulated unreachable store")
@@ -816,3 +820,38 @@ def test_a_stale_worker_cannot_mark_or_write_after_its_lease_expired(setup: Any)
         expect(row["write_attempted"] is False, "and left no write marker")
         db.execute("UPDATE jobs SET status='failed' WHERE tenant_id=%s AND id=%s", (tenant, job["id"]))
         db.execute("UPDATE publications SET status='cancelled' WHERE id=%s", (identity,))
+
+
+def test_a_job_whose_lease_ran_out_before_writing_is_retried_not_marked_finished(setup: Any) -> None:
+    """Found in review: the stalled attempt was recorded as finished, leaving the change `sending` forever."""
+    from vericommerce_core import jobs
+    from vericommerce_core.database import transaction
+
+    client, settings, store, tenant = setup
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+
+    def stall() -> None:
+        # The worker pauses during the store read for longer than its lease; nobody else claims the job.
+        with transaction(settings, tenant) as db:
+            db.execute(
+                "UPDATE jobs SET lease_until=now()-interval '1 second' "
+                "WHERE tenant_id=%s AND status='running'",
+                (tenant,),
+            )
+
+    store.before_read = stall
+    expect(jobs.process_one(settings) is True, "the stalled attempt ran")
+    expect(store.writes == [], "it wrote nothing after its lease ran out")
+    with transaction(settings, tenant) as db:
+        job = db.execute(
+            "SELECT j.status FROM jobs j JOIN publications p ON p.job_id=j.id WHERE p.id=%s", (identity,)
+        ).fetchone()
+    expect(job["status"] == "running", "the job is not recorded as finished: " + str(job))
+    drain(settings)
+    record = publication(client, identity)
+    expect(
+        record["status"] == "succeeded" and len(store.writes) == 1,
+        "retried once and published: " + str(record),
+    )

@@ -14,12 +14,15 @@ Usage: python lab/rank_eval.py
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections import defaultdict
 from typing import Any
 
-from common import ARTIFACTS, CACHE, Timer, environment, pinned, rows, write_result
+from common import (
+    ARTIFACTS, CACHE, RESULTS, Timer, environment, pinned, recorded_files, rows, verify, write_result,
+)
 
 BASE = "BAAI/bge-small-en-v1.5"
 WORDS = re.compile(r"[a-z0-9.]+")
@@ -124,6 +127,8 @@ def main() -> None:
     with Timer() as timer:
         base_dense = dense_scorer(SentenceTransformer(BASE, revision=base["revision"], cache_folder=str(CACHE),
                                                       device="cpu"))
+        recorded = json.loads((RESULTS / "embedding-experiment.json").read_text(encoding="utf-8"))
+        verify(ARTIFACTS / "embedding-candidate", recorded_files(recorded))  # exactly the recorded candidate
         tuned_dense = dense_scorer(SentenceTransformer(str(ARTIFACTS / "embedding-candidate"), device="cpu"))
 
         def hybrid(query: str, pool: list[str]) -> dict[str, float]:

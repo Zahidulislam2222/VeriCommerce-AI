@@ -21,7 +21,7 @@
       }
     },
     "sft-experiment": {
-      "id": "qwen-0.5b-evidence-lora-v1",
+      "id": "qwen-05b-evidence-lora-v1",
       "kind": "sft-adapter",
       "title": "Evidence-bound decision adapter (LoRA)",
       "card": {
@@ -50,7 +50,7 @@
       }
     },
     "dpo-experiment": {
-      "id": "qwen-0.5b-evidence-dpo-v1",
+      "id": "qwen-05b-evidence-dpo-v1",
       "kind": "dpo-adapter",
       "title": "Preference-tuned decision adapter (DPO on the SFT adapter)",
       "card": {

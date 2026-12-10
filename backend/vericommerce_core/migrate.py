@@ -23,6 +23,9 @@ def migrate(settings: Settings) -> None:
         raise RuntimeError("Runtime DSN must explicitly configure its restricted role and password")
     with psycopg.connect(admin.get_secret_value(), connect_timeout=settings.db_connect_timeout_seconds) as db:
         db.execute("SELECT pg_advisory_xact_lock(hashtext('vericommerce-schema'))")
+        # Schema changes never queue behind application locks indefinitely (and so never block them);
+        # set after the advisory lock so a second migrator still waits its turn.
+        db.execute("SELECT set_config('lock_timeout', %s, true)", (str(settings.db_lock_timeout_ms),))
         admin_name = db.execute("SELECT current_user").fetchone()
         if admin_name and admin_name[0] == username:
             raise RuntimeError("Runtime and migration roles must be different")
@@ -55,9 +58,18 @@ def migrate(settings: Settings) -> None:
                 continue
             db.execute(content)
             db.execute("INSERT INTO schema_migrations(name,sha256) VALUES(%s,%s)", (path.name, digest))
+        # Both functions refuse to run unless their owner (this role) can see every workspace's
+        # rows. Calling them here fails the migration instead of leaving a worker that finds no work.
+        db.execute("SELECT * FROM ops_job_summary()")
+        db.execute("SELECT * FROM worker_ready_tenants(1, 1)")
         db.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(username)))
         db.execute(
             sql.SQL("GRANT EXECUTE ON FUNCTION ops_job_summary() TO {}").format(sql.Identifier(username))
+        )
+        db.execute(
+            sql.SQL("GRANT EXECUTE ON FUNCTION worker_ready_tenants(integer, integer) TO {}").format(
+                sql.Identifier(username)
+            )
         )
         for table in (*GLOBAL_TABLES, *TENANT_TABLES):
             db.execute(

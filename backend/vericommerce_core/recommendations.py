@@ -9,18 +9,19 @@ Nothing here writes, and nothing reaches the publishing path or default assistan
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Annotated, Any, Literal
 
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
-from .context import dense_similarities
 from .database import transaction
 from .models import StrictModel
 from .repository import citation, current_passages
 from .retrieval import RetrievalEngine
-from .security import require_capability
+from .security import rate_limit, require_capability
 from .settings import Settings
 
 router = APIRouter(prefix="/api")
@@ -71,18 +72,33 @@ def recommend(
         ).fetchall()
     }
     passages = [p for p in passages if str(p["product_id"]) in products]
-    dense_used = body.method == "hybrid" and engine.model is not None and bool(passages)
-    dense = dense_similarities(engine, passages, body.query) if dense_used else {}
     by_product: dict[str, list[dict[str, Any]]] = {}
     for passage in passages:
         words = terms(" ".join(str(passage.get(k) or "") for k in ("text", "label", "value")))
-        lexical = len(query & words) / len(query)
-        passage["_words"], passage["_lexical"] = words, lexical
-        passage["_dense"] = dense.get(str(passage["passage_id"]), 0.0)
+        passage["_words"], passage["_lexical"], passage["_dense"] = (
+            words,
+            len(query & words) / len(query),
+            0.0,
+        )
         by_product.setdefault(str(passage["product_id"]), []).append(passage)
+    # Dense similarity is only ever used for passages that already match lexically, so only those
+    # are embedded. The pass is bounded (one wait for the model, one deadline) and stores what it
+    # computes; when it cannot finish in time the request is answered by keyword and says so.
+    relevant = [p for p in passages if p["_lexical"] > 0]
+    vector = None
+    if body.method == "hybrid" and engine.model is not None and relevant:
+        vector = engine.query_vector(db, tenant_id, relevant, body.query)
+    dense_used = vector is not None
+    if vector is not None:
+        for passage in relevant:
+            score = float(np.dot(vector, np.asarray(passage["embedding"], dtype=np.float32)))
+            if math.isfinite(score) and score >= settings.dense_min_similarity:
+                passage["_dense"] = score
     excluded = {"category": 0, "required_terms": 0, "excluded": 0, "no_matching_evidence": 0}
     candidates = []
     required = [term.casefold() for term in body.required_terms]
+    if any(not terms(term) for term in required):
+        raise HTTPException(422, "Each required term needs at least one content word")
     for product_id, product in products.items():
         if product_id in body.exclude_product_ids:
             excluded["excluded"] += 1
@@ -92,7 +108,7 @@ def recommend(
             continue
         evidence = by_product.get(product_id, [])
         vocabulary = set().union(*(p["_words"] for p in evidence)) if evidence else set()
-        satisfied = {term: set(terms(term)) <= vocabulary and bool(terms(term)) for term in required}
+        satisfied = {term: terms(term) <= vocabulary for term in required}
         if not all(satisfied.values()):
             excluded["required_terms"] += 1
             continue
@@ -129,7 +145,9 @@ def recommend(
             overlap = max(
                 (similarity(candidate["_words"], chosen["_words"]) for chosen in selected), default=0.0
             )
-            same_category = any(candidate["category"] == chosen["category"] for chosen in selected)
+            same_category = bool(candidate["category"]) and any(
+                candidate["category"] == chosen["category"] for chosen in selected
+            )
             return weight * candidate["relevance"] - (1 - weight) * max(
                 overlap, 0.5 if same_category else 0.0
             )
@@ -143,6 +161,16 @@ def recommend(
     return {
         "method": "hybrid" if dense_used else "keyword",
         "dense_available": engine.model is not None,
+        # Why a hybrid request was answered by keyword, if it was.
+        "dense_fallback": None
+        if dense_used or body.method == "keyword"
+        else (
+            "model_unavailable"
+            if engine.model is None
+            else "no_matching_passages"
+            if not relevant
+            else "deadline"
+        ),
         "diversity": weight,
         "considered": len(products),
         "excluded": excluded,
@@ -156,4 +184,8 @@ def recommendations(body: RecommendationInput, request: Request, tenant_id: Read
     if not settings.recommendations_enabled:
         raise HTTPException(503, "Recommendations are not enabled on this server")
     with transaction(settings, tenant_id) as db:
+        # Its own budget: ranking a whole catalog costs more than an ordinary read.
+        rate_limit(
+            db, "recommendations:" + tenant_id, "recommendations", settings.recommendation_requests_per_minute
+        )
         return recommend(db, tenant_id, body, request.app.state.engine, settings)

@@ -478,16 +478,20 @@ test('contract publishing is closed to temporary browser workspaces', async ({ p
 test('contract model lab shows base against candidate, the card and an unpromoted state', async ({ page }) => {
   await mock(page);
   const experiment = { id: 'probe-embedding', kind: 'embedding', title: 'Retrieval model fine-tuned with hard negatives', base: { repository: 'BAAI/bge-small-en-v1.5', revision: 'a'.repeat(40), licence: 'mit' }, dataset: registry.datasets[0].id, seed: 1, configuration: {}, train_seconds: 600, environment: { cuda: false }, evaluation_split: 'retrieval-test (held-out families)', base_metrics: { recall_at_1: 0.5, mrr_at_10: 0.6 }, candidate_metrics: { recall_at_1: 0.4, mrr_at_10: 0.55 }, artifact_files: [{ path: 'model.safetensors', sha256: 'c'.repeat(64) }], promotion: 'unpromoted', promotion_reason: 'Does not beat base without a regression; kept as a recorded result.', card: { intended_use: 'Candidate retrieval model, not used unless promoted.', data: 'Generated training families.', limits: ['Templated English only.'] } };
-  await page.route('**/api/model-registry', (route) => route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify({ ...registry, experiments: [experiment], production: { retrieval: 'hybrid', embedding_model: 'BAAI/bge-small-en-v1.5', answering: 'extractive, evidence-cited' } }) }));
+  await page.route('**/api/model-registry', (route) => route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify({ ...registry, datasets: [{ ...registry.datasets[0], leakage: { decisions_families_in_several_splits: 0 }, template_overlap: { decisions_test_templates: 44, decisions_test_templates_also_in_train: 44 } }], experiments: [experiment, { ...experiment, id: 'probe-ranking', kind: 'ranking', title: 'Simple versus learned product ranking', seed: null, train_seconds: null }], not_run: ['Preference-tuned decision adapter'], production: { retrieval: 'hybrid', embedding_model: 'BAAI/bge-small-en-v1.5', answering: 'extractive, evidence-cited' } }) }));
   await open(page, 'lab');
   const lab = page.getByRole('region', { name: 'Model lab' });
   await expect(lab).toBeVisible();
-  await expect(lab.getByText('Not promoted')).toBeVisible();
-  const row = lab.getByRole('row', { name: /mrr at 10/ });
+  await expect(lab.getByText('Not promoted').first()).toBeVisible();
+  const row = lab.getByRole('row', { name: /mrr at 10/ }).first();
   await expect(row.getByRole('cell')).toHaveText(['0.6', '0.55']);
-  await expect(lab.getByText('no product family or question appears in two splits')).toBeVisible();
-  await lab.getByText('Model card').click();
-  await expect(lab.getByText('Templated English only.')).toBeVisible();
+  await expect(lab.getByText(/no product family or passage appears in two splits/)).toBeVisible();
+  await expect(lab.getByText(/shared by the standard test and training: 44 of 44 templates/)).toBeVisible();
+  await expect(lab.getByText(/evaluation only, nothing trained/)).toBeVisible();
+  await expect(lab.getByRole('heading', { name: 'Not run yet' })).toBeVisible();
+  await expect(lab.getByText('Preference-tuned decision adapter')).toBeVisible();
+  await lab.getByText('Model card').first().click();
+  await expect(lab.getByText('Templated English only.').first()).toBeVisible();
   const results = await new AxeBuilder({ page }).include('[aria-labelledby="model-lab-title"]').analyze();
   expect(results.violations).toEqual([]);
 });

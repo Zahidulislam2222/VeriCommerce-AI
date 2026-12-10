@@ -1,0 +1,93 @@
+{
+  "experiment": "lora-sft-evidence-decisions",
+  "base": {
+    "repository": "Qwen/Qwen2.5-0.5B-Instruct",
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "licence": "apache-2.0"
+  },
+  "seed": 20261211,
+  "epochs": 1,
+  "lora": {
+    "r": 8,
+    "alpha": 16,
+    "dropout": 0.05,
+    "targets": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj"
+    ]
+  },
+  "train_examples": 520,
+  "train_seconds": 3829.7,
+  "loss_first": [
+    0.24414377212524413
+  ],
+  "loss_last": [
+    0.01180768609046936
+  ],
+  "environment": {
+    "python": "3.12.3",
+    "machine": "x86_64",
+    "cpu_threads": 4,
+    "torch": "2.15.0+cpu",
+    "cuda": false
+  },
+  "evaluation_split": "decisions-test (held-out families)",
+  "base_metrics": {
+    "total": 156,
+    "invalid_json": 9,
+    "decision_correct": 31,
+    "critical": 27,
+    "answer_total": 96,
+    "answer_quote_exact": 0,
+    "answer_citation_exact": 0,
+    "abstain_total": 36,
+    "abstain_correct": 0,
+    "tool_total": 24,
+    "tool_correct": 0,
+    "decision_accuracy": 0.1987,
+    "invalid_json_rate": 0.0577,
+    "answer_quote_exact_rate": 0.0,
+    "answer_citation_exact_rate": 0.0,
+    "abstention_recall": 0.0,
+    "tool_choice_accuracy": 0.0,
+    "seconds": 1274.0
+  },
+  "candidate_metrics": {
+    "total": 156,
+    "invalid_json": 0,
+    "decision_correct": 143,
+    "critical": 1,
+    "answer_total": 96,
+    "answer_quote_exact": 89,
+    "answer_citation_exact": 89,
+    "abstain_total": 36,
+    "abstain_correct": 36,
+    "tool_total": 24,
+    "tool_correct": 18,
+    "decision_accuracy": 0.9167,
+    "invalid_json_rate": 0.0,
+    "answer_quote_exact_rate": 0.9271,
+    "answer_citation_exact_rate": 0.9271,
+    "abstention_recall": 1.0,
+    "tool_choice_accuracy": 0.75,
+    "seconds": 1588.0
+  },
+  "artifact": "lab/artifacts/sft-adapter",
+  "artifact_files": [
+    {
+      "path": "README.md",
+      "sha256": "d19f76abeeafb9cdf40967064cac8e34037d5e392c3a3c5d1bdabcb983d28424"
+    },
+    {
+      "path": "adapter_config.json",
+      "sha256": "2a67af9bcd299a9071873da7bbd962b2370786862bdc1491c06533252b12859c"
+    },
+    {
+      "path": "adapter_model.safetensors",
+      "sha256": "da712cd85b68fc60ae129450459df4d170a1402eb10e3428ce4c039c9ca69138"
+    }
+  ],
+  "promotion": "unpromoted"
+}
