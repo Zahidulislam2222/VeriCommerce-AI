@@ -265,3 +265,47 @@ def test_benchmark_measures_actual_keyword_and_marks_dense_unavailable(
         if r["method"] != "keyword"
     )
     assert client.get("/api/benchmarks").json()["benchmarks"][0]["id"] == result["id"]
+
+
+def test_context_reports_a_busy_model_instead_of_waiting(settings: Any) -> None:
+    """A dense context request stops at the configured deadline when another request holds the model."""
+    import time
+
+    import numpy as np
+    from fastapi.testclient import TestClient
+    from vericommerce_core.main import create_app
+
+    class StubModel:
+        def embed(self, texts: list[str], batch_size: int = 0) -> Any:
+            return [np.array([1.0, 0.0], dtype=np.float32) for _ in texts]
+
+        def query_embed(self, query: str) -> Any:
+            return iter([np.array([1.0, 0.0], dtype=np.float32)])
+
+    configured = settings.model_copy(update={"embedding_query_timeout_seconds": 0.5})
+    with TestClient(
+        create_app(configured), base_url="https://testserver", headers={"Origin": "https://testserver"}
+    ) as client:
+        client.post("/api/session", json={})
+        engine = client.app.state.engine  # type: ignore[attr-defined]
+        engine.model = StubModel()
+        try:
+            free = client.post("/api/context", json={"query": "battery life", "method": "dense"}).json()
+            assert free["available"] is True and free["context"]["selected"], free
+            engine.lock.acquire()  # another request is using the model
+            try:
+                started = time.monotonic()
+                busy = client.post("/api/context", json={"query": "battery life", "method": "hybrid"}).json()
+                waited = time.monotonic() - started
+                keyword = client.post(
+                    "/api/context", json={"query": "battery life", "method": "keyword"}
+                ).json()
+            finally:
+                engine.lock.release()
+        finally:
+            engine.model = None
+    assert (
+        busy["available"] is False and busy["reason"] == "deadline" and busy["context"]["selected"] == []
+    ), busy
+    assert waited < 5, f"bounded wait, took {waited:.1f}s"
+    assert keyword["available"] is True and keyword["context"]["selected"], "keyword needs no model"
