@@ -10,6 +10,9 @@ Engineering-baseline audit, 2026-12-10:
 | 2026-12-10 | The local commit hook still referenced the folder used before the 2026-10-18 relocation; the relocation check compared file hashes but did not execute the tools. | A post-relocation tool-execution check with a seeded fixture. | Added as roadmap gate G5. Not yet executed. |
 | 2026-12-10 | The plan for phases 6–10 had no assistant workstream, no inventory of owner-only actions, no task tracker and no operational baseline required before the first store write. | A plan review whenever the engineering baseline changes. | Plan amended 2026-12-10: resumption gate, sixth lane, start/finish checklist, owner-action inventory. |
 | 2026-12-10 | The architecture record lacked a deployment diagram, trust-boundary and data-ownership tables, a timeout/retry budget and decision records with review triggers. | Architecture checklist at phase start. | Sections added 2026-12-10; design debts listed for the gate. |
+| 2026-12-10 | The deployed application image (release 02) carried 12 fixable high-severity Debian vulnerabilities in glibc, OpenSSL, zlib, zstd and apt. | A container image vulnerability scan in CI. | Yes: Trivy image and configuration scans with SBOM in the security workflow (bf76fad); base digest and OS lock patched. Live image is unchanged until the next deployment. |
+| 2026-12-10 | SECURITY.md called the content-security policy "restrictive" while the served policy allows inline styles. | Wording review against the served headers. | Wording corrected (5c118fc). No automated check compares the two. |
+| 2026-12-10 | Shopify sync and the OAuth callback held a database transaction and row lock while calling the provider, contrary to the documented design intent. | A test that observes locks during provider calls. | Yes: lock and open-transaction tests that fail on the old code (c56e44b). |
 
 Public release refresh, 2026-10-18:
 
