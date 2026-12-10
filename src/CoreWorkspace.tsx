@@ -144,7 +144,7 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
     if (isCurrent()) installSnapshot(data);
   }, [installSnapshot]);
   const connect = useCallback(async () => {
-    clearQuestions(); identityOwner.current = '';
+    clearQuestions(); identityOwner.current = ''; setRecovery(null);
     setLoading(true); setError(''); setAnswer(null); setSnapshot(null); setDialog(null); setCatalog(''); setQuery(''); setScope(''); setJob(null);
     try { await refresh(); } catch (caught) { setError(caught instanceof Error ? caught.message : copy.errors.connection); }
     finally { setLoading(false); }
@@ -172,7 +172,7 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
     try { await action(); } catch (caught) {
       if (operation !== operationGeneration.current) return;
       if (caught instanceof WorkspaceScopeError || (caught instanceof CoreError && (caught.status === 401 || caught.status === 403))) {
-        clearQuestions(); identityOwner.current = '';
+        clearQuestions(); identityOwner.current = ''; setRecovery(null);
         setWorkspaceScope();
         setSnapshot(null); setAnswer(null); setDialog(null); setCatalog(''); setQuery(''); setScope(''); setJob(null); setLoading(true);
         try { await refresh(); } catch { /* The original authorization failure remains visible. */ }

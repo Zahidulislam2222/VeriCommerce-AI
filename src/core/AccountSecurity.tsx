@@ -53,10 +53,12 @@ export function AccountSecurity({ account, busy, run, onIdentityChange, recovery
     {!mfa.enabled && enrolment && <div className="phase-stack"><h3>{copy.account.mfaSecretTitle}</h3><p>{copy.account.mfaSecretNote}</p>
       <code className="phase-secret" aria-label={copy.account.mfaSecretTitle}>{enrolment.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
       <a href={enrolment.uri}>{copy.account.mfaOpenLink}</a>
-      <CodeForm label={copy.account.mfaActivate} busy={busy} onCode={(code) => refresh(async () => {
+      <CodeForm label={copy.account.mfaActivate} busy={busy} onCode={(code) => run(async () => {
+        // Activate first: a mistyped code must leave this enrolment (and the authenticator entry) usable.
         const result = await post<{ recovery_codes: string[] }>(`${auth}/mfa/activate`, { code });
-        setEnrolment(null); onRecoveryCodes(result.recovery_codes); return result;
-      }, copy.account.mfaEnabled)} />
+        // The identity refresh clears codes as it starts, so they are set inside its action.
+        await onIdentityChange(async () => { onRecoveryCodes(result.recovery_codes); });
+      })} />
     </div>}
     {mfa.enabled && !mfa.recent && <CodeForm recovery label={copy.account.verifyCode} busy={busy} onCode={(code) => refresh(() => post(`${auth}/mfa/verify`, { code }), copy.account.mfaConfirmed)} />}
     {mfa.enabled && !recoveryCodes && <details><summary>{copy.account.recoveryRenew}</summary><p>{copy.account.recoveryRenewNote}</p><CodeForm recovery label={copy.account.recoveryRenew} busy={busy} onCode={(code) => run(async () => { onRecoveryCodes((await post<{ recovery_codes: string[] }>(`${auth}/mfa/recovery-codes`, { code })).recovery_codes); })} /></details>}
