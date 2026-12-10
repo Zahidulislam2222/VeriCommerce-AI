@@ -84,7 +84,7 @@ Crash windows: after commit before send, the job is retried and the read-first r
 
 PostgreSQL holds queued/running/succeeded/failed state, leases and bounded retries. Before executing, completing or failing work, the worker checks the claimed attempt under a row lock. A resumed superseded worker cannot overwrite another attempt's result. This is fencing within the database; it is not distributed exactly-once publishing.
 
-Fair tenant scanning covers persistent and temporary workspaces without allowing a busy early tenant to starve the unvisited tail. Explicit manual retries retain the original attempt budget and cannot replay successful/running jobs or restore deleted uploads. Shopify reads use bounded synchronous provider transactions rather than the durable import worker.
+Fair tenant scanning covers persistent and temporary workspaces without allowing a busy early tenant to starve the unvisited tail. Explicit manual retries retain the original attempt budget and cannot replay successful/running jobs or restore deleted uploads. Shopify reads use bounded synchronous provider transactions rather than the durable import worker. Since migration 009 the worker asks the database only for workspaces that have something to act on (a claimable job, an expired lease, or a publication whose job ended without an outcome), least recently visited first. A narrow definer function returns workspace ids only and refuses to run if it could not see every workspace's jobs. Before this, a job in the last-visited workspace waited one pass and one poll interval per 100 workspaces (measured 40 s at 1,000 workspaces on the build PC); afterwards about 0.2 s at 100 to 1,000 workspaces.
 
 Containers separate web, API, worker and database, with resource limits, nonroot users, read-only roots and narrow writable paths. Database/cache volumes persist across image changes. A schema change requires compatibility review; image rollback does not undo an incompatible migration.
 
@@ -259,7 +259,7 @@ frontend `src/config.ts`, proxy values injected from the deployment descriptor.
 | API → database | 5 s connect, 10 s statement, 5 s lock wait, 60 s idle in transaction (must exceed the 30 s Shopify operation budget) | None | Engine connection limit; no pool |
 | API → password hashing | 2 s queue wait | None | Bounded concurrent hashes |
 | API → Shopify | 10 s per call, 30 s per operation | Up to 3, only on throttling, 1–5 s capped backoff honouring retry-after | 20 pages × 25 items |
-| Worker job | 120 s lease, 30 s heartbeat timeout | 3 attempts, fixed 3 s delay | Per-tenant job quota; fair tenant rotation |
+| Worker job | 120 s lease, 30 s heartbeat timeout | 3 attempts, fixed 3 s delay | Per-tenant job quota; least-recently-visited rotation over workspaces that have work |
 | Worker → parser | 10 s wall time | None; job-level attempts apply | Upload bytes, pixels, pages, text and result size |
 | Embedding inference | 5 s per query, then lexical fallback | None | Batch size; one inference at a time per instance |
 

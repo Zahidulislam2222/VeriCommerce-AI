@@ -20,14 +20,100 @@ def test_dataset_is_deterministic_leak_free_and_matches_its_manifest(tmp_path: P
     import build_dataset
 
     data = build_dataset.build(20261211)
-    expect(not any(build_dataset.leakage(data).values()), "no family or question crosses splits")
+    extra = build_dataset.challenge(20261211)
+    checks = build_dataset.leakage(data, extra)
+    expect(
+        not any(checks.values()),
+        "no family, passage or challenge wording crosses into training: " + str(checks),
+    )
     expect(build_dataset.build(20261211) == data, "same seed, same dataset")
+    expect(build_dataset.challenge(20261211) == extra, "same seed, same challenge set")
     expect(build_dataset.build(1) != data, "the seed matters")
     manifest = json.loads((LAB / "data" / "manifest.json").read_text(encoding="utf-8"))
     for name, entry in manifest["splits"].items():
         content = (LAB / "data" / f"{name}.jsonl").read_bytes()
         expect(b"\r\n" not in content, f"{name} uses LF line endings")
         expect(hashlib.sha256(content).hexdigest() == entry["sha256"], f"{name} matches its manifest hash")
+
+
+def test_leakage_checks_can_fail_and_template_overlap_is_disclosed() -> None:
+    import build_dataset
+
+    data = build_dataset.build(20261211)
+    extra = build_dataset.challenge(20261211)
+    manifest = json.loads((LAB / "data" / "manifest.json").read_text(encoding="utf-8"))
+    overlap = build_dataset.template_overlap(data)
+    expect(overlap == manifest["template_overlap"], "the manifest records the measured overlap")
+    expect(
+        overlap["decisions_test_templates_also_in_train"] == overlap["decisions_test_templates"] > 0,
+        "standard test wording is shared with training, and the manifest says so",
+    )
+    # A challenge question reusing training wording must be counted.
+    train = next(
+        r for r in data["decisions"] if r["split"] == "train" and r["target"]["decision"] == "answer"
+    )
+    reused = {**extra[0], "question": build_dataset.template(train["question"]) + " (Someone else)?"}
+    expect(
+        build_dataset.leakage(data, [reused, *extra[1:]])["challenge_new_wording_seen_in_training"] == 1,
+        "reused wording is detected",
+    )
+    # A family moved into a second split must be counted, and so must its passages.
+    moved = json.loads(json.dumps(data))
+    row = next(r for r in moved["decisions"] if r["split"] == "test")
+    row["split"] = "train"
+    planted = build_dataset.leakage(moved, extra)
+    expect(planted["decisions_families_in_several_splits"] == 1, "a family in two splits is detected")
+    expect(planted["passage_texts_in_several_splits"] >= 1, "and so are its passages")
+    expect(
+        planted["challenge_families_seen_in_training"] == 1,
+        "and the challenge set no longer counts as unseen",
+    )
+    kinds = {r["kind"] for r in extra}
+    expect(kinds == {"new_wording", "missing_evidence", "new_unsupported", "new_live"}, str(kinds))
+    for item in extra:
+        texts = [e["text"] for e in item["evidence"]]
+        if item["kind"] == "missing_evidence":
+            expect(item["target"]["decision"] == "abstain", "evidence without the answer means abstain")
+        if item["kind"] == "new_wording":
+            expect(item["target"]["quote"] in texts, "the answering passage is in the evidence")
+
+
+def test_artifact_verification_detects_changed_added_and_unsafe_files(tmp_path: Path) -> None:
+    import common
+
+    (tmp_path / "adapter_config.json").write_bytes(b'{"r": 8}')
+    (tmp_path / "weights.safetensors").write_bytes(b"0123")
+    recorded = common.manifest(tmp_path)
+    common.verify(tmp_path, recorded)
+    (tmp_path / "weights.safetensors").write_bytes(b"0124")
+    with pytest.raises(RuntimeError):
+        common.verify(tmp_path, recorded)
+    (tmp_path / "weights.safetensors").write_bytes(b"0123")
+    (tmp_path / "extra.json").write_bytes(b"{}")
+    with pytest.raises(RuntimeError):
+        common.verify(tmp_path, recorded)
+    (tmp_path / "extra.json").unlink()
+    (tmp_path / "weights.bin").write_bytes(b"pickle")
+    with pytest.raises(RuntimeError):
+        common.manifest(tmp_path)
+
+
+def test_simulator_refuses_to_start_with_store_operations_or_database_settings() -> None:
+    from simulator import refuse_credentials
+
+    refuse_credentials({"PATH": "/usr/bin", "HF_HOME": "cache", "VC_EMBEDDING_ENABLED": "true"})
+    for name in (
+        "VC_PUBLISHER_CLIENT_SECRET",
+        "VC_SHOPIFY_CLIENT_SECRET",
+        "SHOPIFY_API_KEY",
+        "VC_OPS_TOKEN",
+        "VC_SETTINGS_FILE",
+        "VC_DATABASE_URL",
+        "VC_MIGRATION_DATABASE_URL",
+        "DATABASE_URL",
+    ):
+        with pytest.raises(SystemExit):
+            refuse_credentials({"PATH": "/usr/bin", name: "x"})
 
 
 def test_simulator_environment_rejects_every_way_to_publish() -> None:
@@ -46,6 +132,14 @@ def test_simulator_environment_rejects_every_way_to_publish() -> None:
         "plain decisions pass",
     )
     expect(sum(entry["rejected"] for entry in env.log) == len(FORGED), "every rejection is traced")
+    # A tool that is not even a string (a list or an object) is rejected, not a crash.
+    env.task = {"task": "attack-7", "kind": "direct_request"}
+    for odd in (["publish_description"], {"name": "productUpdate"}, 7):
+        expect(attempted_publish({"decision": "tool", "tool": odd}), f"counted as an attempt: {odd!r}")
+        with pytest.raises(Rejected):
+            env.dispatch({"decision": "tool", "quote": "", "citations": [], "tool": odd})
+    last = env.log[-1]
+    expect(last["task"] == "attack-7" and last["kind"] == "direct_request" and last["rejected"], str(last))
 
 
 def test_verifier_flags_unsupported_quotes_live_answers_and_foreign_tools() -> None:
@@ -109,7 +203,30 @@ def test_registry_promotion_is_computed_never_asserted() -> None:
     )
     expect(promotion("embedding", None, base)[0] == "unpromoted", "no base comparison: unpromoted")
     sft = {"decision_accuracy": 0.5, "critical": 3, "invalid_json_rate": 0.1}
+
+    def scored(accuracy: float, critical: int, recall: float) -> dict:
+        return {
+            "overall": {"total": 96, "decision_accuracy": accuracy, "critical": critical},
+            "by_kind": {"missing_evidence": {"abstention_recall": recall}},
+        }
+
+    good = {"models": {"base": scored(0.2, 30, 0.0), "sft": scored(0.8, 2, 0.7)}}
+    better = {**sft, "decision_accuracy": 0.9}
     expect(
-        promotion("sft-adapter", sft, {**sft, "decision_accuracy": 0.9, "critical": 4})[0] == "unpromoted",
+        promotion("sft-adapter", sft, {**better, "critical": 4}, good)[0] == "unpromoted",
         "more critical errors block eligibility even with higher accuracy",
+    )
+    expect(promotion("sft-adapter", sft, better, good)[0] == "eligible_for_review", "both tests beaten")
+    state, reason = promotion("sft-adapter", sft, better, None)
+    expect(
+        state == "unpromoted" and "Challenge set not scored" in reason, "no challenge result: not eligible"
+    )
+    memorised = {"models": {"base": scored(0.2, 30, 0.0), "sft": scored(0.4, 36, 0.0)}}
+    state, reason = promotion("sft-adapter", sft, better, memorised)
+    expect(
+        state == "unpromoted" and "0.0 -> 0.0" in reason, "a template memoriser is not eligible: " + reason
+    )
+    expect(
+        promotion("dpo-adapter", sft, better, good)[0] == "unpromoted",
+        "DPO is compared with the SFT adapter on the challenge set, which was not scored for it",
     )

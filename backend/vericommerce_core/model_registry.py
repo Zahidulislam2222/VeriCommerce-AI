@@ -1,18 +1,22 @@
 """Read-only model registry (Phase 7): datasets, experiments, model cards and promotion states.
 
-The registry file is produced by `lab/publish_registry.py` from the lab's results and is
-hash-verified on every read. Production keeps its configured retrieval route; an experiment
+The registry file is produced by `lab/publish_registry.py` from the lab's results. Its hash is
+checked on every read: that detects a corrupted or partly edited file, not a deliberate edit by
+someone who can also rewrite the hash (the file ships inside the release, whose own manifest is
+verified at deployment). Production keeps its configured retrieval route; an experiment
 reaches it only through the `promoted` state, which this module never sets.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from .observability import log
 from .repository import digest
 from .security import require_capability
 from .settings import Settings
@@ -50,9 +54,9 @@ class Experiment(Strict):
     title: str = Field(min_length=3, max_length=200)
     base: BaseModelRef
     dataset: str
-    seed: int
+    seed: int | None  # None for evaluation-only entries: nothing was trained
     configuration: dict[str, Any]
-    train_seconds: float = Field(ge=0)
+    train_seconds: float | None = Field(ge=0)
     environment: dict[str, Any]
     evaluation_split: str
     base_metrics: dict[str, Any] | None
@@ -71,7 +75,8 @@ class Dataset(Strict):
     labels: str
     manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     splits: dict[str, dict[str, Any]]
-    leakage: dict[str, int]
+    leakage: dict[str, int]  # counts that must all be zero
+    template_overlap: dict[str, int] = {}  # disclosed: test question templates also used in training
 
 
 class Registry(Strict):
@@ -79,6 +84,7 @@ class Registry(Strict):
     generated_at: str
     datasets: list[Dataset] = Field(min_length=1)
     experiments: list[Experiment]
+    not_run: list[str] = []  # experiments that have a card but no result yet
     deferred: list[str]
 
 
@@ -101,7 +107,11 @@ def registry(settings: Settings) -> dict[str, Any]:
 @router.get("/model-registry")
 def model_registry(request: Request, tenant_id: Read) -> dict[str, Any]:
     settings: Settings = request.app.state.settings
-    result = registry(settings)
+    try:
+        result = registry(settings)
+    except (OSError, ValueError) as error:  # unreadable, not JSON, failed validation or integrity
+        log(logging.ERROR, "model_registry.refused", reason=type(error).__name__)
+        raise HTTPException(503, "The model registry is unavailable: it failed its integrity check") from None
     result["production"] = {
         "retrieval": "hybrid" if settings.embedding_enabled else "keyword",
         "embedding_model": settings.embedding_model if settings.embedding_enabled else None,

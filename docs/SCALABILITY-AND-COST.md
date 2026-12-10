@@ -130,6 +130,38 @@ Personal cloud resources follow the shared Portfolio Hub convention with project
 
 Official programs change: [AWS Free Tier](https://aws.amazon.com/free/), [GCP free program](https://docs.cloud.google.com/free/docs/free-cloud-features), [Azure free services](https://azure.microsoft.com/en-us/pricing/free-services). Free credits expire; quotas, billing-account requirements and exclusions vary. Do not upgrade, activate billable services or remove a spending limit to complete architecture validation. Obtain explicit cost authorization and preserve a tested shutdown/export path.
 
+## Measured on the build PC (2026-12-11)
+
+These are measurements of the application on one development PC with generated data, taken while other work used the same CPU. They show how the code behaves; they are not capacity figures for the shared server, and nothing was load-tested there.
+
+**Worker pickup.** A queued job in the workspace the worker would visit last, timed until it finished:
+
+| Workspaces | Before migration 009 | After |
+|---|---|---|
+| 100 | 3.4 s | 0.2 s |
+| 250 | 11.7 s | 0.2 s |
+| 500 | 21.1 s | 0.2 s |
+| 1,000 | 39.9 s | 0.2 s |
+
+Before, the worker visited up to 100 workspaces per pass and slept after an idle pass, so the wait grew with the number of idle workspaces. Now it asks the database only for workspaces that have work.
+
+**Query plans.** Real migrations, 1,000 workspaces (990 with 5 products and 30 passages, 10 at the live quota of 75 products and 600 passages), 35,700 passages and 21,803 jobs, analysed as the restricted runtime role with the workspace context set:
+
+| Query | Largest workspace | Typical workspace | Access |
+|---|---|---|---|
+| All current passages of a workspace | 12.0 ms, 600 rows | 0.5 ms, 30 rows | Index scans on the large tables |
+| Full-text search | 1.0 ms | 0.1 ms | Text index |
+| Product list | 0.3 ms | 0.1 ms | Primary key |
+| Job claim | 1.5 ms | 0.04 ms | Queue index |
+| Job history page | 0.4 ms | 1.3 ms | Queue index |
+| Workspaces with work (every worker pass) | 0.8 ms median over 20 calls | | Partial index |
+
+The only sequential scans were on the tombstone and publication tables, which were empty in this data set; their plans at volume are untested. Vector similarity is computed in the application over one workspace's passages, so its cost grows with the largest workspace, not with the number of workspaces.
+
+**Recovery.** From the newest encrypted off-server backup (taken 1.2 hours earlier) to a fresh PostgreSQL 17 container answering real requests through the API: 8.7 s to a restored database, 10.9 s including the upgrade from the deployed schema (migrations 001–007) to the current one (001–009), 13.6 s to a successful session and product read (24.9 s on the first run). Row counts for accounts, workspaces, products, passages and drafts were unchanged by the upgrade, and the restricted role saw no rows without a workspace context. This is the application part of recovery only: it excludes provisioning a replacement server, DNS and restoring protected settings.
+
+**Failure drills.** With the database stopped, a request returned 503 in 0.02 s, liveness stayed 200 and readiness 503; one second after the database started again requests succeeded without restarting the API. With the worker killed, three accepted jobs stayed queued and each completed exactly once (one attempt) within 1.8 s of the worker restarting. With the embedding model enabled but absent, readiness reported `degraded` with the reason and search answered by keyword.
+
 ## Validation and admission
 
 Run stepped, spike and soak workloads against synthetic tenant distributions, including a hot tenant and long evidence fields. Test queue saturation, worker death, DB failover, cache loss, expired identity and regional unavailability. Monitor leakage, stale approvals and data loss—not just throughput. Compare load-generator capacity with target capacity.

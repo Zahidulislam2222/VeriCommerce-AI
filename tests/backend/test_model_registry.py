@@ -94,6 +94,20 @@ def test_tampered_or_invalid_registries_are_refused(
     expect(message in str(raised.value) or "validation error" in str(raised.value), str(raised.value))
 
 
+def test_a_corrupted_registry_is_refused_over_http_without_leaking_details(
+    settings: Any, tmp_path: Path
+) -> None:
+    path = rewrite(tmp_path / "registry.json", lambda c: c["datasets"][0].update(seed=1), False)
+    client = make_client(settings, model_registry_path=path)
+    register_owner(client)
+    response = client.get("/api/model-registry")
+    expect(response.status_code == 503, response.text)
+    expect("integrity" in response.json()["detail"] and str(tmp_path) not in response.text, response.text)
+    missing = make_client(settings, model_registry_path=tmp_path / "absent.json")
+    register_owner(missing)
+    expect(missing.get("/api/model-registry").status_code == 503, "a missing file is refused the same way")
+
+
 def test_valid_registry_with_an_eligible_experiment_loads(settings: Any, tmp_path: Path) -> None:
     from vericommerce_core.model_registry import registry
 

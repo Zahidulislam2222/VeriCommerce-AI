@@ -9,9 +9,16 @@ publishes (`GET /api/model-registry`). Weights and downloaded base models stay i
 
 `build_dataset.py` writes a fictional catalog (64 product families, 4 categories) and labels it
 by construction, from a seed. No merchant, store or account data is used and nothing is
-uploaded. Splits are by product family (40/12/12), with leakage checks for families and
-question text across splits. Output: `data/*.jsonl` and `data/manifest.json` (row counts,
-per-file SHA-256, leakage counts).
+uploaded. Splits are by product family (40/12/12). Checks that must be zero: a family or a
+passage in two splits, and challenge wording or families seen in training.
+
+Question *templates* repeat across the standard splits (every test template also occurs in
+training; the manifest records the count), so the standard test measures new products, not
+new wording. `decisions-challenge.jsonl` (96 tasks on held-out families) measures what it
+cannot: wording never used in training, unsupported and live-price questions in new words, and
+familiar questions whose evidence does not contain the answer, where the correct decision is
+to abstain. Output: `data/*.jsonl` and `data/manifest.json` (row counts, per-file SHA-256,
+leakage counts, template overlap).
 
 ## Reproduce (WSL, from `lab/`)
 
@@ -19,9 +26,17 @@ per-file SHA-256, leakage counts).
 export PYTHONPATH=~/.cache/vc-lab-pkgs HF_HOME="$PWD/cache/hf" HF_HUB_DISABLE_TELEMETRY=1 OMP_NUM_THREADS=6
 python3 build_dataset.py              # deterministic; same seed -> identical hashes
 python3 train_embedding.py            # bge-small + hard negatives; base vs tuned on held-out families
+python3 rank_eval.py                  # keyword / base dense / tuned dense / hybrid as product rankers
 python3 train_sft.py                  # Qwen2.5-0.5B-Instruct LoRA; base vs adapter on held-out families
-python3 publish_registry.py           # writes backend/data/model_registry.json (hash-verified by the API)
+python3 train_dpo.py                  # DPO on the merged SFT adapter; compared with the SFT adapter
+python3 simulator.py                  # single vs verifier workflow in a tool environment with no publish tool
+python3 eval_challenge.py             # base and each adapter on the challenge set, per kind
+python3 publish_registry.py           # writes backend/data/model_registry.json (integrity-checked by the API)
 ```
+
+On six CPU threads the fine-tune takes about 70 minutes plus about 20 minutes for each
+evaluation of the 156-task test set. `simulator.py` refuses to start if store, operations or
+database settings are present in its environment.
 
 Base models are resolved to an immutable hub commit and their declared licence at run time
 (`common.pinned`), loaded as safetensors without remote code, and every result records the
@@ -32,7 +47,10 @@ seed, configuration, wall time and hardware (`results/*.json`).
 `publish_registry.py` computes the state; it never asserts one. `eligible_for_review` means
 the candidate beat its base on held-out families with no critical regression (for the adapter:
 no increase in answering when it should abstain or call the tool, and no increase in invalid
-JSON). `promoted` additionally needs the unchanged held-out assistant evaluation, and the API
+JSON). A decision adapter must also beat its comparison model on the challenge set with no more
+critical errors; without a challenge result it stays `unpromoted`. The tuned embedding is also
+scored as a product ranker, and a drop there blocks it. A card with no result is listed as
+not run. `promoted` additionally needs the unchanged held-out assistant evaluation, and the API
 refuses a registry that records it. Failing to improve is a recorded result, not a failure.
 
 Deferred: human annotation review and a disagreement queue (no human labels exist yet), a

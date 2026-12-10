@@ -38,6 +38,10 @@ def test_disabled_by_default_and_input_limits(settings: Any, client: TestClient,
     expect(ask(demo, query="the and of").status_code == 422, "function words alone are not a request")
     expect(ask(demo, query="x" * 501).status_code == 422, "bounded query")
     expect(ask(demo, query="battery", required_terms=["a"] * 6).status_code == 422, "bounded constraints")
+    expect(
+        ask(demo, query="battery", required_terms=["in"]).status_code == 422,
+        "a constraint needs a content word",
+    )
 
 
 def test_ranked_results_cite_current_evidence_and_honour_constraints(demo: TestClient) -> None:
@@ -86,11 +90,18 @@ def test_other_workspaces_and_signed_out_callers_see_nothing(settings: Any) -> N
         anonymous.post("/api/recommendations", json={"query": "battery"}).status_code in {401, 403},
         "no session",
     )
+    # Another workspace that does hold matching products exists at the same time.
+    other = make_client(settings, recommendations_enabled=True)
+    expect(other.post("/api/session", json={}).status_code == 200, "seeded workspace")
+    seeded = other.post("/api/recommendations", json={"query": "battery", "method": "keyword"}).json()
+    theirs = {item["product_id"] for item in seeded["results"]}
+    expect("forma-one" in theirs and seeded["considered"] > 0, "the other workspace has matching products")
     merchant = make_client(settings, recommendations_enabled=True)
     register_owner(merchant)
     empty = merchant.post("/api/recommendations", json={"query": "battery", "method": "keyword"})
     expect(empty.status_code == 200 and empty.json()["results"] == [], empty.text)
-    expect(empty.json()["considered"] == 0, "a new workspace has no products from anyone else")
+    expect(empty.json()["considered"] == 0, "none of the other workspace's products are considered")
+    expect(empty.json()["excluded"]["no_matching_evidence"] == 0, "nor counted")
 
 
 def test_diversity_trades_relevance_for_variety(monkeypatch: pytest.MonkeyPatch, settings: Any) -> None:
@@ -145,3 +156,93 @@ def test_diversity_trades_relevance_for_variety(monkeypatch: pytest.MonkeyPatch,
     )
     expect([r["product_id"] for r in relevant["results"]] == ["a1", "a2"], str(relevant["results"]))
     expect([r["product_id"] for r in varied["results"]] == ["a1", "b1"], str(varied["results"]))
+
+
+class StubModel:
+    """Stands in for the embedding model: every text maps to the same unit vector (similarity 1.0)."""
+
+    def __init__(self) -> None:
+        self.embedded: list[str] = []
+        self.queries = 0
+
+    def embed(self, texts: list[str], batch_size: int = 0) -> Any:
+        import numpy as np
+
+        self.embedded.extend(texts)
+        return [np.array([1.0, 0.0, 0.0], dtype=np.float32) for _ in texts]
+
+    def query_embed(self, query: str) -> Any:
+        import numpy as np
+
+        self.queries += 1
+        return iter([np.array([1.0, 0.0, 0.0], dtype=np.float32)])
+
+
+def test_hybrid_scores_blend_dense_and_store_vectors_for_matching_passages_only(demo: TestClient) -> None:
+    engine = demo.app.state.engine  # type: ignore[attr-defined]
+    without = demo.post("/api/recommendations", json={"query": "battery life"}).json()
+    expect(without["method"] == "keyword" and without["dense_available"] is False, str(without)[:200])
+    expect(without["dense_fallback"] == "model_unavailable", "a hybrid request says why it fell back")
+    stub = StubModel()
+    engine.model = stub
+    try:
+        first = demo.post("/api/recommendations", json={"query": "battery life"}).json()
+        expect(first["method"] == "hybrid" and first["dense_fallback"] is None, str(first)[:200])
+        top = first["results"][0]
+        expect(top["parts"]["dense"] == 1.0, str(top["parts"]))
+        expect(top["relevance"] == round((top["parts"]["lexical"] + 1.0) / 2, 4), "mean of the two parts")
+        expect(
+            stub.embedded and all("batter" in t.casefold() or "life" in t.casefold() for t in stub.embedded),
+            "only passages that match the request are embedded: " + str(stub.embedded)[:200],
+        )
+        count = len(stub.embedded)
+        again = demo.post("/api/recommendations", json={"query": "battery life"}).json()
+        expect(again["method"] == "hybrid", "still hybrid")
+        expect(len(stub.embedded) == count, "vectors were stored: nothing is embedded twice")
+        keyword = ask(demo, query="battery life").json()
+        expect(keyword["method"] == "keyword" and keyword["dense_fallback"] is None, "keyword was asked for")
+    finally:
+        engine.model = None
+
+
+def test_a_busy_model_falls_back_to_keyword_within_the_deadline(settings: Any) -> None:
+    import time
+
+    from vericommerce_core.main import create_app
+
+    configured = settings.model_copy(
+        update={"recommendations_enabled": True, "embedding_query_timeout_seconds": 0.5}
+    )
+    with TestClient(
+        create_app(configured), base_url="https://testserver", headers={"Origin": "https://testserver"}
+    ) as client:
+        client.post("/api/session", json={})
+        engine = client.app.state.engine  # type: ignore[attr-defined]
+        stub = StubModel()
+        engine.model = stub
+        engine.lock.acquire()  # another request is using the model
+        try:
+            started = time.monotonic()
+            body = client.post("/api/recommendations", json={"query": "battery life"}).json()
+            waited = time.monotonic() - started
+        finally:
+            engine.lock.release()
+            engine.model = None
+        expect(body["method"] == "keyword" and body["dense_fallback"] == "deadline", str(body)[:200])
+        expect(body["results"] and stub.embedded == [], "answered by keyword without touching the model")
+        expect(waited < 5, f"bounded wait, took {waited:.1f}s")
+
+
+def test_recommendations_have_their_own_request_budget(settings: Any) -> None:
+    from vericommerce_core.main import create_app
+
+    configured = settings.model_copy(
+        update={"recommendations_enabled": True, "recommendation_requests_per_minute": 2}
+    )
+    with TestClient(
+        create_app(configured), base_url="https://testserver", headers={"Origin": "https://testserver"}
+    ) as client:
+        client.post("/api/session", json={})
+        codes = [ask(client, query="battery").status_code for _ in range(3)]
+        expect(codes == [200, 200, 429], str(codes))
+        expect(client.get("/api/products").status_code == 200, "other requests are unaffected")

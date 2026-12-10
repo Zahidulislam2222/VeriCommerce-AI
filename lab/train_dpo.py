@@ -60,6 +60,10 @@ def main() -> None:
     set_seed(args.seed)
     sft = json.loads((RESULTS / "sft-experiment.json").read_text(encoding="utf-8"))
     base = sft["base"]
+    split = "decisions-test (held-out families)" + (f", first {args.limit_eval}" if args.limit_eval else "")
+    if sft["evaluation_split"] != split:
+        raise SystemExit(f"The SFT adapter was scored on {sft['evaluation_split']!r}, not {split!r}; "
+                         "rerun with the same --limit-eval so the comparison is on one test set.")
     adapter = ARTIFACTS / "sft-adapter"
     verify(adapter, recorded_files(sft))  # train on exactly the recorded SFT adapter
     tokenizer = AutoTokenizer.from_pretrained(BASE, revision=base["revision"], cache_dir=str(CACHE))
@@ -100,7 +104,7 @@ def main() -> None:
         "loss_first": [e["loss"] for e in history if "loss" in e][:1],
         "loss_last": [e["loss"] for e in history if "loss" in e][-1:],
         "reward_accuracy_last": [e.get("rewards/accuracies") for e in history if "rewards/accuracies" in e][-1:],
-        "evaluation_split": "decisions-test (held-out families)" + (f", first {args.limit_eval}" if args.limit_eval else ""),
+        "evaluation_split": split,
         # The comparison point is the SFT policy this run started from.
         "base_metrics": sft["candidate_metrics"], "candidate_metrics": after,
         "artifact": "lab/artifacts/dpo-adapter", "artifact_files": files, "promotion": "unpromoted",

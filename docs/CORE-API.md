@@ -187,6 +187,27 @@ Shopify's `productUpdate` has no idempotency key or compare-and-swap (shopify.de
 
 `GET /api/model-registry` (read capability) returns the lab's datasets, experiments (base model pinned by commit, licence, seed, configuration, held-out base and candidate metrics, artifact SHA-256 and model card) and each experiment's promotion state, plus the production route actually in use. The file is produced by `lab/publish_registry.py`; the API recomputes its hash on every read and refuses a tampered file, a reference to an unknown dataset, an unpinned revision or a `promoted` state. There is no write route. See [lab/README.md](../lab/README.md).
 
+## Recommendations (Phase 8)
+
+`POST /api/recommendations` (read capability) ranks the workspace's own products for a shopper-style request, using only current evidence. It is off unless `VC_RECOMMENDATIONS_ENABLED=true` (otherwise `503`), writes nothing, and is separate from answers and publishing.
+
+Request body (unknown fields are refused):
+
+| Field | Rule |
+|---|---|
+| `query` | 2–500 characters, at least one content word (`422` otherwise) |
+| `category` | optional exact category, case-insensitive |
+| `required_terms` | up to 5 terms of 2–40 characters; every content word of each term must occur in the product's current evidence. A term made only of function words is `422` |
+| `exclude_product_ids` | up to 50 ids left out |
+| `limit` | 1–50 and at most `VC_RECOMMENDATION_MAX_RESULTS` (`422` above it); default 5 |
+| `method` | `hybrid` (default) or `keyword` |
+
+Response: `method` actually used, `dense_available`, `dense_fallback` (`null`, or why a hybrid request was answered by keyword: `model_unavailable`, `no_matching_passages` or `deadline`), `diversity`, `considered` (products examined), `excluded` (counts by reason: `category`, `required_terms`, `excluded`, `no_matching_evidence`) and `results`. Each result has `product_id`, `name`, `category`, `relevance`, `parts` (`lexical`, `dense`), `constraints` (each required term and whether it held), `mmr` and `explanation`: up to two citations (source, version, page, passage text) with the request words each one matched.
+
+Rules that hold for every result: the product belongs to the caller's workspace; it has at least one current passage sharing a content word with the request (similarity from the embedding model alone never qualifies a product); passages from deleted sources and retired products are not used. A product with no matching current evidence is left out and counted under `excluded.no_matching_evidence`, not shown as a weak result. Required terms are matched as words anywhere in the product's evidence, so a passage saying "not waterproof" still satisfies `waterproof`; read the cited passages.
+
+Limits: its own budget of `VC_RECOMMENDATION_REQUESTS_PER_MINUTE` per workspace (`429`), at most `VC_RECOMMENDATION_MAX_PRODUCTS` products considered (lowest ids first), and one bounded embedding pass per request (`VC_EMBEDDING_QUERY_TIMEOUT_SECONDS`) over matching passages only; vectors it computes are stored for later requests. Diversity is maximal marginal relevance with weight `VC_RECOMMENDATION_DIVERSITY`.
+
 ## Errors and operational endpoints
 
 Errors use `{"detail":...}`; FastAPI validation details may be structured. Handle401 (expired/missing access),403 (origin/permission),404 (missing/scoped entity),409 (stale/workspace conflict),413 (body limit),415 (media),422 (schema),429 (rate/quota) and 503/504 (unavailable/bounded provider timeout) explicitly. Inspect returned details rather than assuming every429 is temporary per-second throttling. Do not display raw server tracebacks.

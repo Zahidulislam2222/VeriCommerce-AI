@@ -16,7 +16,10 @@ import json
 import re
 from typing import Any
 
-from common import ARTIFACTS, RESULTS, CACHE, Timer, environment, manifest, pinned, rows, to_dataset, verify, write_result
+from common import (
+    ARTIFACTS, CACHE, DATA, RESULTS, Timer, environment, manifest, pinned, rows, sha256_file, to_dataset, verify,
+    write_result,
+)
 
 BASE = "Qwen/Qwen2.5-0.5B-Instruct"
 TOOL = "live_catalog_lookup"
@@ -84,6 +87,11 @@ def evaluate(model: Any, tokenizer: Any, split: list[dict[str, Any]]) -> dict[st
             counts["abstain_correct"] += int(decision == "abstain")
         if target["decision"] == "tool":
             counts["tool_correct"] += int(decision == "tool" and predicted.get("tool") == TOOL)
+    return score(counts)
+
+
+def score(counts: dict[str, int]) -> dict[str, Any]:
+    """Rates from raw counts (also used to combine per-kind results on the challenge set)."""
     total = counts["total"] or 1
 
     def rate(part: str, whole: str) -> float:
@@ -135,7 +143,8 @@ def main() -> None:
     # The base evaluation is slow on CPU, so it is saved as soon as it finishes and can be reused
     # when the revision, split and limit are unchanged.
     saved = RESULTS / "sft-base.json"
-    scope = {"revision": base["revision"], "evaluation": "decisions-test", "limit": args.limit_eval}
+    scope = {"revision": base["revision"], "evaluation": "decisions-test", "limit": args.limit_eval,
+             "test_sha256": sha256_file(DATA / "decisions-test.jsonl")}
     before = None
     if args.skip_base and saved.exists():
         stored = json.loads(saved.read_text(encoding="utf-8"))

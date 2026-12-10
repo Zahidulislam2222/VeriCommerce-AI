@@ -28,15 +28,15 @@ export interface PublishingStatus {
 export type RegistryExperiment = {
   id: string; kind: 'embedding' | 'sft-adapter' | 'dpo-adapter' | 'ranking' | 'agent-workflow'; title: string;
   base: { repository: string; revision: string; licence: string };
-  dataset: string; seed: number; configuration: Record<string, unknown>; train_seconds: number;
+  dataset: string; seed: number | null; configuration: Record<string, unknown>; train_seconds: number | null;
   environment: { cuda?: boolean } & Record<string, unknown>; evaluation_split: string;
   base_metrics: Record<string, unknown> | null; candidate_metrics: Record<string, unknown>;
   artifact_files: { path: string; sha256: string }[]; promotion: string; promotion_reason: string;
   card: { intended_use: string; data: string; limits: string[] };
 };
 export type ModelRegistry = {
-  version: number; generated_at: string; hash: string; deferred: string[]; experiments: RegistryExperiment[];
-  datasets: { id: string; labels: string; seed: number; splits: Record<string, { rows: number }>; leakage: Record<string, number> }[];
+  version: number; generated_at: string; hash: string; deferred: string[]; not_run?: string[]; experiments: RegistryExperiment[];
+  datasets: { id: string; labels: string; seed: number; splits: Record<string, { rows: number }>; leakage: Record<string, number>; template_overlap?: Record<string, number> }[];
   production: { retrieval: string; embedding_model: string | null; answering: string };
 };
 

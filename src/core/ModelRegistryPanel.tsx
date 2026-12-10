@@ -19,7 +19,7 @@ function Experiment({ item }: { item: RegistryExperiment }) {
   const base = numeric(item.base_metrics);
   return <article className="model-experiment">
     <header><h3>{item.title}</h3><span className={`model-state model-state-${item.promotion}`}>{promotionLabel(item.promotion)}</span></header>
-    <p>{text.base}: {item.base.repository} @ {item.base.revision.slice(0, 12)} · {item.base.licence} · {text.trained} {Math.round(item.train_seconds / 60)} min ({item.environment.cuda ? 'GPU' : 'CPU'})</p>
+    <p>{text.base}: {item.base.repository} @ {item.base.revision.slice(0, 12)} · {item.base.licence} · {item.train_seconds === null ? text.evaluationOnly : `${text.trained} ${Math.round(item.train_seconds / 60)} min`} ({item.environment.cuda ? 'GPU' : 'CPU'})</p>
     <p>{item.promotion_reason}</p>
     <div className="phase-table-wrap" tabIndex={0} role="region" aria-label={`${item.title}: ${text.metric}`}><table><caption>{item.evaluation_split}</caption>
       <thead><tr><th scope="col">{text.metric}</th><th scope="col">{text.base}</th><th scope="col">{text.candidate}</th></tr></thead>
@@ -46,6 +46,8 @@ export default function ModelRegistryPanel() {
   if (!registry) return <section className="phase-card" aria-busy="true"><p>{text.loading}</p></section>;
   const dataset = registry.datasets[0];
   const clean = Object.values(dataset.leakage).every((count) => count === 0);
+  const templates = dataset.template_overlap ?? {};
+  const overlap = 'decisions_test_templates' in templates ? { shared: templates.decisions_test_templates_also_in_train ?? 0, total: templates.decisions_test_templates } : null;
   return <section className="phase-card" aria-labelledby="model-lab-title">
     <h2 id="model-lab-title">{text.title}</h2>
     <p>{text.boundary}</p>
@@ -57,8 +59,10 @@ export default function ModelRegistryPanel() {
       <tbody>{Object.entries(dataset.splits).map(([name, split]) => <tr key={name}><th scope="row">{name}</th><td>{split.rows}</td></tr>)}</tbody>
     </table></div>
     <p>{text.leakage}: {clean ? text.noLeakage : JSON.stringify(dataset.leakage)}</p>
+    {overlap ? <p>{text.templateOverlap.replace('{shared}', String(overlap.shared)).replace('{total}', String(overlap.total))}</p> : null}
     <h3>{text.experiments}</h3>
     {registry.experiments.length ? <div className="phase-records">{registry.experiments.map((item) => <Experiment key={item.id} item={item} />)}</div> : <p className="core-empty">{text.none}</p>}
+    {registry.not_run?.length ? <><h3>{text.notRun}</h3><ul>{registry.not_run.map((item) => <li key={item}>{item}</li>)}</ul></> : null}
     <h3>{text.deferred}</h3>
     <ul>{registry.deferred.map((item) => <li key={item}>{item}</li>)}</ul>
   </section>;

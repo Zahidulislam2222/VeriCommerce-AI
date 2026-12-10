@@ -145,6 +145,29 @@ Pausing stops every store write before it is sent; it does not undo writes alrea
 
 Policy (proposed 2026-12-11, owner to approve): pause on any `conflict` or `unknown` outcome that is not understood, on a suspected credential exposure, or on request from the store owner.
 
+## Retirement inventory
+
+What exists because of this project, so a later authorized shutdown removes nothing unknowingly. Listed 2026-12-11; owner of every item: Zahidul Islam. Nothing here is deleted automatically. No item is known to add a recurring charge of its own; cloud invoices were not re-checked on this date.
+
+| Item | Where it lives | What retiring it involves |
+|---|---|---|
+| Application containers (web, API, worker, database) and their release folders | The shared server, under this project's own directory and Compose project | Stop the Compose project, then remove release folders and images; other sites on the server are untouched |
+| Database volume and model cache volume | Docker volumes of that Compose project | Export first if the data is wanted; removing the volume is irreversible |
+| Server-side backup copies | The project's backup directory on the server | Delete after the retention decision below |
+| Off-server encrypted backups and the erasure ledger | The build PC's ignored backup folder | Keep or delete by the owner's retention decision; the decryption key is in the private recovery file |
+| Nightly backup task | Windows Task Scheduler on the build PC, 03:00 daily | Disable or delete the task |
+| Scheduled status check | GitHub Actions workflow `status-check.yml`, twice an hour, with two repository secrets | Disable the workflow and delete the two secrets |
+| Gateway route and TLS certificate for the public hostname | The shared server's gateway configuration | Remove this site's route file and reload the gateway; the certificate lapses on its own |
+| DNS record for the public hostname | The domain's DNS provider | Delete the record |
+| Account-mail sender | A mailbox on the owner's mail service, used only for verification and recovery mail | Keep the mailbox; remove its password from the runtime settings |
+| Shopify read app (one install) and the separate write-test development store | The owner's Shopify organisation | Uninstall the app from the store; archive or delete the test store |
+| Cloud leftovers from earlier phases: one AWS function, one Azure static site (free tier), the shared GCP project | The owner's cloud accounts | Listed by each provider's inventory command; remove with the saved Terraform configuration after an explicit decision |
+| Model lab artifacts and downloaded base models | Ignored folders on the build PC | Delete the folders; hashes and results stay in the repository |
+| Credentials: server access, database roles, session and second-factor keys, operations tokens, Shopify app secret and store token, mail password, hub token | The private recovery file and the server's protected settings files | Revoke at each provider, then remove; a retired value is kept in the recovery file, labelled inactive |
+| Public repository, Google Doc and PDF | GitHub and the owner's Drive | Owner decision; archiving the repository keeps the history |
+
+Retention is not yet decided for backups or for accounts registered on the live site; until it is, backups are kept and never deleted by a script.
+
 ## Assistant and database operating boundaries
 
 For an incorrect or unsupported quotation, inspect its source revision, use content review for consistency and correct/retire evidence through authorized forms. Restart clears local question context; it does not erase source revisions, server records or backups. Stop waiting releases the client read wait only. If identity or workspace changes, private context must clear before recovery; never replay an ambiguous mutation as a search retry. Ordinary navigation, public workflow documentation and operator contact remain fallback paths. No guaranteed live staff response or separate administrator assistant is offered.

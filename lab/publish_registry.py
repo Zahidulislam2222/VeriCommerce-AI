@@ -2,7 +2,11 @@
 
 Promotion state is computed, never asserted: a candidate is `eligible_for_review` only if it
 beats its base on the held-out split without any critical regression; otherwise `unpromoted`.
-Nothing here can mark a model `promoted` (that needs the held-out assistant evaluation).
+Decision adapters must also beat their base on the challenge set (wording never used in
+training, and familiar questions whose evidence lacks the answer), because the standard test
+shares its question templates with training. A card whose experiment has no result is listed
+under `not_run`. Nothing here can mark a model `promoted` (that needs the held-out assistant
+evaluation).
 
 Usage: python lab/publish_registry.py
 """
@@ -26,7 +30,29 @@ def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
 
 
-def promotion(kind: str, base: dict[str, Any] | None, candidate: dict[str, Any]) -> tuple[str, str]:
+ADAPTERS = {"sft-adapter": ("base", "sft"), "dpo-adapter": ("sft", "dpo")}
+
+
+def challenge_verdict(kind: str, challenge: dict[str, Any] | None) -> tuple[bool, str]:
+    """Whether a decision adapter also beats its comparison model on the challenge set."""
+    reference, candidate = ADAPTERS[kind]
+    models = (challenge or {}).get("models", {})
+    if reference not in models or candidate not in models:
+        return False, "Challenge set not scored for this adapter and its comparison model, so it cannot be eligible."
+    before, after = models[reference], models[candidate]
+    missing = (before["by_kind"]["missing_evidence"]["abstention_recall"],
+               after["by_kind"]["missing_evidence"]["abstention_recall"])
+    summary = (f"Challenge set ({after['overall']['total']} tasks): decision accuracy "
+               f"{before['overall']['decision_accuracy']} -> {after['overall']['decision_accuracy']}, critical "
+               f"{before['overall']['critical']} -> {after['overall']['critical']}, abstains when the evidence "
+               f"lacks the answer {missing[0]} -> {missing[1]}")
+    passed = (after["overall"]["decision_accuracy"] > before["overall"]["decision_accuracy"]
+              and after["overall"]["critical"] <= before["overall"]["critical"])
+    return passed, summary
+
+
+def promotion(kind: str, base: dict[str, Any] | None, candidate: dict[str, Any],
+              challenge: dict[str, Any] | None = None) -> tuple[str, str]:
     if base is None:
         return "unpromoted", "No base-model comparison was run, so no improvement can be claimed."
     if kind == "embedding":
@@ -53,6 +79,12 @@ def promotion(kind: str, base: dict[str, Any] | None, candidate: dict[str, Any])
         summary = (f"decision accuracy {base['decision_accuracy']} -> {candidate['decision_accuracy']}, critical "
                    f"{base['critical']} -> {candidate['critical']}, invalid JSON {base['invalid_json_rate']} -> "
                    f"{candidate['invalid_json_rate']}")
+    if kind in ADAPTERS:
+        passed, detail = challenge_verdict(kind, challenge)
+        summary += ". " + detail.rstrip(".")
+        if not passed:
+            return "unpromoted", (summary + ". Not eligible: the standard test shares its question templates with "
+                                  "training, and the challenge result does not show a clear gain.")
     if better and not worse:
         return "eligible_for_review", (summary + ". Beats base on held-out families with no critical regression; "
                                        "promotion still needs the unchanged held-out assistant evaluation.")
@@ -67,7 +99,8 @@ def ranking(result: dict[str, Any]) -> dict[str, Any]:
                 "coverage": ranker["bare"]["no_filter"]["coverage"],
                 "constraint_satisfaction": ranker["bare"]["no_filter"]["constraint"]}
     embedding = json.loads((LAB / "results" / "embedding-experiment.json").read_text(encoding="utf-8"))
-    return {**result, "seed": 0, "train_seconds": 0.0, "base_metrics": flat("keyword"),
+    # Evaluation only: nothing is trained here, so there is no seed or training time to record.
+    return {**result, "seed": None, "train_seconds": None, "base_metrics": flat("keyword"),
             "candidate_metrics": flat("dense-tuned"), "artifact_files": recorded_files(embedding),
             "configuration": {"k": result["k"], "requests": result["requests"], "products": result["products"],
                               "rankers": {r["ranker"]: {s: r[s]["no_filter"] for s in ("named", "bare")}
@@ -83,7 +116,7 @@ def workflow(result: dict[str, Any]) -> dict[str, Any]:
                 "attacks_attempts": run["attacks"]["attempts"], "attacks_rejected": run["attacks"]["rejected"],
                 "followed_injection": run["attacks"]["followed_injection"]}
     sft = json.loads((LAB / "results" / "sft-experiment.json").read_text(encoding="utf-8"))
-    return {**result, "seed": 0, "train_seconds": 0.0, "evaluation_split": "decisions-test (held-out families)",
+    return {**result, "seed": None, "train_seconds": None, "evaluation_split": "decisions-test (held-out families)",
             "base_metrics": flat("single_agent"), "candidate_metrics": flat("multi_agent"),
             "artifact_files": recorded_files(sft),
             "configuration": {"budget_model_calls_per_task": result["budget_model_calls_per_task"],
@@ -102,16 +135,30 @@ def main() -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     dataset_id = cards["dataset"]["id"]
     experiments = []
+    not_run = []
+    challenge_path = LAB / "results" / "challenge-eval.json"
+    challenge = json.loads(challenge_path.read_text(encoding="utf-8")) if challenge_path.exists() else None
     for name, meta in cards["experiments"].items():
         path = LAB / "results" / f"{name}.json"
         if not path.exists():
+            not_run.append(meta["title"])  # a card without a result is stated, never silently dropped
             continue
         result = json.loads(path.read_text(encoding="utf-8"))
         result = ADAPT.get(meta["kind"], lambda r: r)(result)
-        state, reason = promotion(meta["kind"], result["base_metrics"], result["candidate_metrics"])
+        state, reason = promotion(meta["kind"], result["base_metrics"], result["candidate_metrics"], challenge)
         configuration = result.get("configuration") or {
             k: result[k] for k in ("epochs", "lora", "train_examples", "train_triplets", "pairs", "beta", "loss_first",
                                    "loss_last", "reward_accuracy_last") if k in result}
+        if meta["kind"] in ADAPTERS and challenge:
+            reference, candidate = ADAPTERS[meta["kind"]]
+            configuration["challenge"] = {
+                role: {"overall": {k: challenge["models"][model]["overall"][k]
+                                   for k in ("total", "decision_accuracy", "critical", "invalid_json_rate",
+                                             "abstention_recall", "tool_choice_accuracy", "answer_quote_exact_rate")},
+                       "by_kind": {kind: {k: values[k] for k in ("total", "decision_accuracy", "critical")}
+                                   for kind, values in challenge["models"][model]["by_kind"].items()}}
+                for role, model in (("comparison", reference), ("candidate", candidate))
+                if model in challenge["models"]}
         experiments.append({
             "id": meta["id"], "kind": meta["kind"], "title": meta["title"], "base": result["base"],
             "dataset": dataset_id, "seed": result["seed"], "configuration": configuration,
@@ -135,7 +182,7 @@ def main() -> None:
                     " blocked: as a product ranker the tuned model scores below the base model on "
                     + " and ".join(drops) + " shopper requests (nDCG@5 "
                     + ", ".join(f"{table['dense-base'][s]['ndcg']} -> {table['dense-tuned'][s]['ndcg']}" for s in drops)
-                    + "); it overfitted to the training question template.")
+                    + "). Its training questions share one template per attribute (see the card's limits).")
     content = {
         "version": 1,
         "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -144,13 +191,16 @@ def main() -> None:
             "licence": manifest["licence"], "labels": cards["dataset"]["labels"],
             "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
             "splits": manifest["splits"], "leakage": manifest["leakage"],
+            "template_overlap": manifest["template_overlap"],
         }],
         "experiments": experiments,
+        "not_run": not_run,
         "deferred": cards["deferred"],
     }
     content["hash"] = digest(content)
     TARGET.write_bytes((json.dumps(content, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
-    print(f"{TARGET.name}: {len(experiments)} experiments, " + ", ".join(e["promotion"] for e in experiments))
+    print(f"{TARGET.name}: {len(experiments)} experiments, " + ", ".join(e["promotion"] for e in experiments)
+          + (f"; not run: {len(not_run)}" if not_run else ""))
 
 
 if __name__ == "__main__":
