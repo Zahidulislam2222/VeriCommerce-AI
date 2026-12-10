@@ -39,6 +39,10 @@ jobs:
       VC_REQUESTS_PER_MINUTE: "1000"
       VC_SESSION_CREATIONS_PER_HOUR: "100"
       VC_MAX_ACTIVE_SESSIONS: "100"
+      # Test-only opt-outs: the real-flow browser test registers and approves without email or a second factor.
+      # Backend tests cover both requirements with them switched on.
+      VC_ACCOUNT_EMAIL_REQUIRED: "false"
+      VC_MFA_REQUIRED_PRIVILEGED: "false"
       VC_EMBEDDING_ENABLED: "true"
       VC_EMBEDDING_DOWNLOAD_ALLOWED: "false"
       VC_EMBEDDING_CACHE_DIR: ${{ github.workspace }}/.cache/ci-models

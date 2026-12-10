@@ -26,7 +26,7 @@ flowchart LR
 
 Temporary browser workspaces use an opaque HttpOnly, Secure, SameSite cookie; only its hash is stored. Their default lifetime is 12 hours and the worker removes expired temporary data. Clearing cookies loses access without immediately deleting server data.
 
-Separate account sessions and persistent workspace memberships are deployed. Salted scrypt password hashes, bounded password concurrency, login attempt limits and session limits protect the identity boundary. Owners read/edit/approve/manage memberships and the connector; reviewers read/approve, editors read/edit and viewers read. Persistent data survives logout/session expiry. Email verification, automated recovery and invitation delivery are not implemented.
+Separate account sessions and persistent workspace memberships are deployed. Salted scrypt password hashes, bounded password concurrency, login attempt limits and session limits protect the identity boundary. Owners read/edit/approve/manage memberships and the connector; reviewers read/approve, editors read/edit and viewers read. Persistent data survives logout/session expiry. As built on the resumption-gate branch (not yet deployed as of 2026-12-10): email verification and password recovery by single-use emailed links; TOTP second factor with ten hashed single-use recovery codes, required within a recent window for owner and approval actions; invitations recorded by email address and accepted at sign-in or confirmation, with no email sent and the same response for known and unknown addresses; account export covering every workspace table; and three separate operations tokens for status, backup records and erasure reads.
 
 Account identity and current membership select the tenant. `X-Workspace-ID` lets a browser tab reject requests after another tab changes its active workspace; it is an expectation, never an authorization credential. Protected mutations recheck permissions under the tenant lock so membership revocation serializes with writes. Identified reviewer accounts are required for image, relation and benchmark approvals.
 
@@ -245,7 +245,7 @@ frontend `src/config.ts`, proxy values injected from the deployment descriptor.
 | Browser → API (interactive) | 90 s client abort | One automatic snapshot retry; none for writes | Per-session requests per minute; body size limit at proxy and API |
 | Browser job polling | 120 s, 1 s interval | None after timeout | One poll loop per submitted job |
 | Proxy → API | Connect and read timeouts from the deployment descriptor | None | Body size limit |
-| API → database | 5 s connect, 10 s statement, 5 s lock wait, 30 s idle in transaction | None | Engine connection limit; no pool |
+| API → database | 5 s connect, 10 s statement, 5 s lock wait, 60 s idle in transaction (must exceed the 30 s Shopify operation budget) | None | Engine connection limit; no pool |
 | API → password hashing | 2 s queue wait | None | Bounded concurrent hashes |
 | API → Shopify | 10 s per call, 30 s per operation | Up to 3, only on throttling, 1–5 s capped backoff honouring retry-after | 20 pages × 25 items |
 | Worker job | 120 s lease, 30 s heartbeat timeout | 3 attempts, fixed 3 s delay | Per-tenant job quota; fair tenant rotation |

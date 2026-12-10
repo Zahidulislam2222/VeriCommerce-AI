@@ -69,8 +69,11 @@ jobs:
           curl --fail --silent --show-error --location "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o .cache/security/trivy.tar.gz
           echo "$TRIVY_SHA256  .cache/security/trivy.tar.gz" | sha256sum --check
           tar -xzf .cache/security/trivy.tar.gz -C .cache/security trivy
-      - name: Scan container configuration
-        run: .cache/security/trivy config --quiet --disable-telemetry --skip-version-check --exit-code 1 --severity HIGH,CRITICAL infra/core
+      - name: Scan container and infrastructure-as-code configuration
+        run: |
+          for target in infra/core infra/cloud; do
+            .cache/security/trivy config --quiet --disable-telemetry --skip-version-check --exit-code 1 --severity HIGH,CRITICAL "$target"
+          done
       - name: Build the application image as the deployment operator does
         run: |
           bash infra/ci/image_context.sh .cache/image

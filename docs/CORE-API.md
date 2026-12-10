@@ -34,16 +34,26 @@ const { products } = await response.json();
 | Route | Request / behavior |
 |---|---|
 | `GET /api/auth/me` | Authentication state, memberships, active tenant and capabilities |
-| `POST /api/auth/register` | `{email,password,tenant_name?}`; creates an empty persistent workspace and session |
-| `POST /api/auth/login` | `{email,password}`; creates an account session |
+| `POST /api/auth/register` | `{email,password,tenant_name?}`; with email delivery on, always `202` with the same body and a confirmation link sent (an existing address gets a notice instead); with it off (test/demo only), creates the workspace and session |
+| `POST /api/auth/verify` | `{token}` from the emailed link; confirms the address, signs in and accepts pending invitations |
+| `POST /api/auth/verify/resend` · `POST /api/auth/password/forgot` | `{email}`; always `202` |
+| `POST /api/auth/password/reset` | `{token,password}`; ends every session of the account |
+| `POST /api/auth/login` | `{email,password}`; creates an account session (pending its second factor when one is on) and accepts pending invitations |
 | `POST /api/auth/logout` | `{}`; revokes the current account session |
+| `POST /api/auth/mfa/enroll` · `/activate` | `{password}` then `{code}`; activation returns ten single-use recovery codes once and leaves other sessions needing the new factor |
+| `POST /api/auth/mfa/verify` · `/disable` | `{code}`: a six-digit authenticator code or a recovery code `xxxxx-xxxxx`; disabling clears verification on every session |
 | `POST /api/auth/tenants` | `{name}`; creates and selects a workspace |
 | `POST /api/auth/tenant/select` | `{tenant_id}`; requires current membership |
-| `GET /api/auth/members` | Owner-only member list |
-| `POST /api/auth/members` | Owner adds an already registered `{email,role}`; no invitation email |
+| `GET /api/auth/members` | Owner-only `{members,invitations}` |
+| `POST /api/auth/members` | Owner invites `{email,role}`; the same response whether or not the address has an account; rate-limited per owner per hour; the invitation becomes a membership when that address signs in or confirms its email; no email is sent |
+| `DELETE /api/auth/invitations` | Owner cancels `{email}` |
 | `PATCH /api/auth/members` | Owner changes `{account_id,role}`; `role:null` removes membership |
+| `GET /api/auth/account/export` | The account, its memberships, and every table's rows for each workspace it owns (sealed store tokens excluded) |
+| `DELETE /api/auth/account` | `{password,confirm:"DELETE"}`; refused while a shared workspace would lose its last owner |
 
-Passwords contain 12–128 characters and use salted scrypt hashes. Registration can be disabled. Email verification and automated password recovery are absent; the last owner cannot be removed or demoted.
+Passwords contain 12–128 characters and use salted scrypt hashes. Registration can be disabled, and is refused at startup when email delivery is not configured unless `VC_ACCOUNT_EMAIL_REQUIRED=false` (tests only). Owner and approval actions (`approve`, `manage_members`, `shopify`) require a second factor confirmed within the configured window when `VC_MFA_REQUIRED_PRIVILEGED` is on; a refusal is `403` with `X-MFA-Required: enrol` or `verify`. The last owner cannot be removed or demoted.
+
+Operations endpoints are not in the public schema and each accepts only its own bearer token: `GET /api/ops/status` (`VC_OPS_TOKEN_SHA256`), `POST /api/ops/backups` (`VC_OPS_BACKUP_TOKEN_SHA256`) and `GET /api/ops/erasures` (`VC_OPS_ERASURE_TOKEN_SHA256`). The server stores only SHA-256 digests, and the three must differ.
 
 | Role | Capabilities |
 |---|---|

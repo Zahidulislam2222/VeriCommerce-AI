@@ -69,6 +69,22 @@ def new_secret() -> bytes:
     return secrets.token_bytes(TOTP_SECRET_BYTES)
 
 
+# Recovery codes: ten groups of 5+5 characters from an unambiguous alphabet (about 50 bits each).
+RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+RECOVERY_CODE_COUNT = 10
+
+
+def new_recovery_codes() -> list[str]:
+    def part() -> str:
+        return "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(5))
+
+    return [part() + "-" + part() for _ in range(RECOVERY_CODE_COUNT)]
+
+
+def is_recovery_code(code: str) -> bool:
+    return len(code) == 11 and code[5] == "-"
+
+
 def seal(secret: bytes, settings: Settings) -> str:
     return fernet(settings).encrypt(secret).decode()
 
@@ -97,6 +113,15 @@ def accept_code(db: Connection, account_id: str, code: str, settings: Settings, 
     ).fetchone()
     if row is None or (row["enabled_at"] is not None) != enabled:
         return False
+    if is_recovery_code(code):
+        if not enabled:
+            return False
+        used = db.execute(
+            "UPDATE account_mfa SET recovery_codes=array_remove(recovery_codes,%s) "
+            "WHERE account_id=%s AND %s=ANY(recovery_codes) RETURNING 1",
+            (digest(code.lower()), account_id, digest(code.lower())),
+        ).fetchone()
+        return used is not None
     step = totp_step(unseal(row["encrypted_secret"], settings), code, settings)
     if step is None or step <= row["last_step"]:
         return False

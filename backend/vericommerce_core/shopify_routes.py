@@ -287,9 +287,9 @@ def install(app: FastAPI, settings: Settings) -> None:
             idempotency.remember(db, tenant, key, "shopify.sync", request_hash, 200, running)
         try:
             # Short transaction: credential checks and, when due, the single-use refresh-token
-            # rotation, which stays serialized under the connection row lock.
+            # rotation, serialized under the connection row lock only; the workspace stays usable.
             with transaction(settings, tenant) as db:
-                accounts.lock_owner(db, identity)
+                accounts.lock_owner(db, identity, workspace_lock=False)
                 connection = db.execute(
                     "SELECT * FROM shopify_connections WHERE tenant_id=%s FOR UPDATE", (tenant,)
                 ).fetchone()
@@ -320,13 +320,17 @@ def install(app: FastAPI, settings: Settings) -> None:
                 repository.audit(db, tenant, "shopify.sync_completed", sync_id, settings)
                 result = {"sync": {"id": sync_id, "status": "completed", "products": len(records)}}
                 return idempotency.revise(db, tenant, key, result)
-        except HTTPException as exc:
+        except Exception as exc:
+            # Any failure, including database timeouts, ends the run and releases its key.
             with transaction(settings, tenant) as db:
                 db.execute(
                     "UPDATE shopify_syncs SET status='failed' WHERE tenant_id=%s AND id=%s", (tenant, sync_id)
                 )
                 idempotency.forget(db, tenant, key)
-                if exc.status_code == 409 and "credentials" in str(exc.detail):
+                revoked = isinstance(exc, HTTPException) and exc.status_code == 409
+                if revoked and "credentials" not in str(getattr(exc, "detail", "")):
+                    revoked = False
+                if revoked:
                     db.execute(
                         "UPDATE shopify_connections SET status='reconnect_required',updated_at=now() "
                         "WHERE tenant_id=%s",

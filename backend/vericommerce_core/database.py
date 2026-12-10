@@ -50,6 +50,7 @@ GLOBAL_TABLES = (
     "email_tokens",
     "account_mfa",
     "erasure_log",
+    "member_invitations",
 )
 
 

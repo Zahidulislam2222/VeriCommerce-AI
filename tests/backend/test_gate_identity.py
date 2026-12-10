@@ -206,7 +206,7 @@ def test_owner_actions_require_a_recent_second_factor(settings: Any) -> None:
         enrolled = client.post("/api/auth/mfa/enroll", json={"password": PASSWORD}).json()
         client.post("/api/auth/mfa/activate", json={"code": code_for(enrolled["secret"])})
         allowed = client.post("/api/auth/members", json=member)
-        expect(allowed.status_code == 404, "recent second factor passes the gate (member unknown)")
+        expect(allowed.status_code == 200, "recent second factor passes the gate (invitation recorded)")
         with transaction(settings) as db:
             db.execute("UPDATE account_sessions SET mfa_verified_at=now()-interval '2 hours'")
         stale = client.post("/api/auth/members", json=member)

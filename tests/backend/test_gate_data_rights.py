@@ -64,7 +64,7 @@ def test_export_contains_account_memberships_and_owned_workspace_data(settings: 
     document = response.json()
     expect(document["account"]["email"] == email, "account data included")
     expect(len(document["memberships"]) == 1, "memberships included")
-    expect(len(document["solely_owned_workspaces"]) == 1, "owned workspace content included")
+    expect(len(document["owned_workspaces"]) == 1, "owned workspace content included")
     expect("password_hash" not in response.text, "no credential material exported")
 
 
@@ -96,13 +96,15 @@ def test_erasure_cascades_and_requires_password_and_confirmation(settings: Any) 
 
 def test_shared_workspace_without_another_owner_blocks_erasure(settings: Any) -> None:
     owner, _, owner_password = signed_in(settings)
-    member, member_email, _ = signed_in(settings)
+    member, member_email, member_password = signed_in(settings)
     try:
         expect(
             owner.post("/api/auth/members", json={"email": member_email, "role": "viewer"}).status_code
             == 200,
-            "member added",
+            "member invited",
         )
+        accepted = member.post("/api/auth/login", json={"email": member_email, "password": member_password})
+        expect(accepted.status_code == 200, "the invitation is accepted at sign-in")
         blocked = owner.request(
             "DELETE", "/api/auth/account", json={"password": owner_password, "confirm": "DELETE"}
         )

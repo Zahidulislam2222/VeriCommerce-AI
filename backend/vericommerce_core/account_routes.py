@@ -58,7 +58,8 @@ class PasswordInput(BaseModel):
 
 class CodeInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    code: str = Field(pattern=r"^[0-9]{6}$")
+    # A six-digit authenticator code, or a single-use recovery code (xxxxx-xxxxx).
+    code: str = Field(pattern=r"^(?:[0-9]{6}|[A-Za-z2-9]{5}-[A-Za-z2-9]{5})$")
 
 
 GENERIC_EMAIL_RESPONSE = {
@@ -174,6 +175,7 @@ def install(app: FastAPI, settings: Settings) -> None:
                 tenant = accounts.create_tenant(db, account_id, body.tenant_name, settings)
                 token = None
                 if not settings.smtp_enabled:
+                    accounts.accept_invitations(db, account_id, email, settings)
                     token = accounts.create_session(db, account_id, tenant, settings)
         except psycopg.errors.UniqueViolation:
             if not settings.smtp_enabled:
@@ -199,10 +201,13 @@ def install(app: FastAPI, settings: Settings) -> None:
             account_id = protection.consume_email_token(db, body.token, "verify")
             if account_id is None:
                 raise HTTPException(400, "This confirmation link is invalid, used or expired")
-            db.execute(
-                "UPDATE accounts SET email_verified_at=coalesce(email_verified_at,now()) WHERE id=%s",
+            row = db.execute(
+                "UPDATE accounts SET email_verified_at=coalesce(email_verified_at,now()) "
+                "WHERE id=%s RETURNING email",
                 (account_id,),
-            )
+            ).fetchone()
+            if row:
+                accounts.accept_invitations(db, str(account_id), row["email"], settings)
         return {"verified": True}
 
     @app.post("/api/auth/verify/resend", status_code=202)
@@ -270,6 +275,7 @@ def install(app: FastAPI, settings: Settings) -> None:
         with transaction(settings) as db:
             old = request.cookies.get(settings.account_cookie_name, "")
             db.execute("DELETE FROM account_sessions WHERE token_hash=%s", (accounts.hashed(old),))
+            accounts.accept_invitations(db, str(account["id"]), body.email, settings)
             membership = db.execute(
                 "SELECT tenant_id FROM memberships WHERE account_id=%s ORDER BY tenant_id LIMIT 1",
                 (account["id"],),
@@ -341,12 +347,19 @@ def install(app: FastAPI, settings: Settings) -> None:
         with transaction(settings) as db:
             if not protection.accept_code(db, identity["id"], body.code, settings, enabled=False):
                 raise HTTPException(400, "That code did not match; check the time on your device and retry")
-            db.execute("UPDATE account_mfa SET enabled_at=now() WHERE account_id=%s", (identity["id"],))
+            codes = protection.new_recovery_codes()
             db.execute(
-                "UPDATE account_sessions SET mfa_verified_at=now() WHERE token_hash=%s",
-                (identity["token_hash"],),
+                "UPDATE account_mfa SET enabled_at=now(),recovery_codes=%s WHERE account_id=%s",
+                ([protection.digest(code) for code in codes], identity["id"]),
             )
-        return accounts.account_output(request)
+            # Other signed-in devices must confirm the new factor; only this session is verified.
+            db.execute(
+                "UPDATE account_sessions SET mfa_verified_at=CASE WHEN token_hash=%s THEN now() END "
+                "WHERE account_id=%s",
+                (identity["token_hash"], identity["id"]),
+            )
+        # Shown once; only digests are stored.
+        return {**accounts.account_output(request), "recovery_codes": codes}
 
     @app.post("/api/auth/mfa/verify")
     def mfa_verify(body: CodeInput, request: Request) -> dict[str, Any]:
@@ -373,6 +386,10 @@ def install(app: FastAPI, settings: Settings) -> None:
             if not protection.accept_code(db, identity["id"], body.code, settings, enabled=True):
                 raise HTTPException(400, "That code did not match or was already used")
             db.execute("DELETE FROM account_mfa WHERE account_id=%s", (identity["id"],))
+            # No session keeps a verification that belonged to the removed factor.
+            db.execute(
+                "UPDATE account_sessions SET mfa_verified_at=NULL WHERE account_id=%s", (identity["id"],)
+            )
         return accounts.account_output(request)
 
     @app.post("/api/auth/tenants")
@@ -410,7 +427,7 @@ def install(app: FastAPI, settings: Settings) -> None:
         identity = accounts.require_owner(request)
         with transaction(settings) as db:
             tenant = accounts.lock_owner(db, identity)
-            return {"members": accounts.members(db, tenant)}
+            return {"members": accounts.members(db, tenant), "invitations": accounts.invitations(db, tenant)}
 
     @app.post("/api/auth/members")
     def add_member(body: AddMember, request: Request) -> dict[str, Any]:
@@ -419,19 +436,34 @@ def install(app: FastAPI, settings: Settings) -> None:
         tenant = identity["active_tenant_id"]
         with transaction(settings) as db:
             accounts.lock_owner(db, identity)
-            account = db.execute("SELECT id FROM accounts WHERE email=%s", (body.email.lower(),)).fetchone()
-            if not account:
-                raise HTTPException(404, "Register the member account before adding it")
+            rate_limit(
+                db, "invite:" + identity["id"], "invite", settings.member_invitations_per_hour, hour=True
+            )
             count = db.execute(
-                "SELECT count(*) AS n FROM memberships WHERE tenant_id=%s", (tenant,)
+                "SELECT (SELECT count(*) FROM memberships WHERE tenant_id=%s)"
+                "+(SELECT count(*) FROM member_invitations WHERE tenant_id=%s) AS n",
+                (tenant, tenant),
             ).fetchone()
             if count and count["n"] >= settings.account_max_members:
                 raise HTTPException(409, "Workspace member limit reached")
+            # Same record and response whether or not the address has an account.
             db.execute(
-                "INSERT INTO memberships(tenant_id,account_id,role) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
-                (tenant, account["id"], body.role),
+                "INSERT INTO member_invitations(tenant_id,email,role) VALUES(%s,%s,%s) "
+                "ON CONFLICT(tenant_id,email) DO UPDATE SET role=EXCLUDED.role",
+                (tenant, body.email.lower(), body.role),
             )
-            return {"members": accounts.members(db, tenant)}
+            return {"members": accounts.members(db, tenant), "invitations": accounts.invitations(db, tenant)}
+
+    @app.delete("/api/auth/invitations")
+    def cancel_invitation(body: EmailOnly, request: Request) -> dict[str, Any]:
+        identity = accounts.require_owner(request)
+        accounts.require_recent_mfa(identity, settings)
+        with transaction(settings) as db:
+            tenant = accounts.lock_owner(db, identity)
+            db.execute(
+                "DELETE FROM member_invitations WHERE tenant_id=%s AND email=%s", (tenant, body.email.lower())
+            )
+            return {"members": accounts.members(db, tenant), "invitations": accounts.invitations(db, tenant)}
 
     @app.patch("/api/auth/members")
     def change_member(body: ChangeMember, request: Request) -> dict[str, Any]:

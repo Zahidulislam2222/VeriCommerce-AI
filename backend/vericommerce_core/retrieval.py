@@ -68,15 +68,16 @@ class RetrievalEngine:
             "reason": self.reason,
         }
 
-    def tokens(self, query: str, product_names: list[str]) -> list[str]:
+    def terms(self, query: str, product_names: list[str]) -> dict[str, list[str]]:
+        """Question terms (minus stop words and product names), each with its maintained expansions."""
         excluded = set(self.policy["stop_words"])
         for name in product_names:
             excluded.update(re.findall(r"[a-z0-9]+", name.lower()))
-        original = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if t not in excluded]
-        expanded = list(original)
-        for token in original:
-            expanded.extend(self.policy["query_expansions"].get(token, []))
-        return sorted(set(expanded))
+        original = dict.fromkeys(t for t in re.findall(r"[a-z0-9]+", query.lower()) if t not in excluded)
+        return {token: [token, *self.policy["query_expansions"].get(token, [])] for token in original}
+
+    def tokens(self, query: str, product_names: list[str]) -> list[str]:
+        return sorted({word for group in self.terms(query, product_names).values() for word in group})
 
     def search(self, db: Connection, tenant_id: str, request: SearchInput) -> dict[str, Any]:
         limit = min(request.limit or self.settings.search_limit, self.settings.max_search_limit)
@@ -100,10 +101,29 @@ class RetrievalEngine:
             (tsquery, tenant_id, list(eligible), tsquery),
         ).fetchall()
         eligible_passages = {str(p["passage_id"]) for p in passages}
-        lexical = [
+        candidates = [
             (str(row["id"]), float(row["score"]))
             for row in ranks
             if row["score"] >= self.settings.lexical_min_score and str(row["id"]) in eligible_passages
+        ]
+        # Sharing one generic word is not support: a passage must cover enough of what the
+        # question asks about. A term is covered by the term itself or one of its expansions.
+        groups = self.terms(request.query, [p["product_name"] for p in passages])
+        matched: dict[str, set[str]] = {}
+        if candidates:
+            rows = db.execute(
+                "SELECT p.id,t.word FROM passages p CROSS JOIN unnest(%s::text[]) AS t(word) "
+                "WHERE p.tenant_id=%s AND p.id=ANY(%s::uuid[]) "
+                "AND p.search_vector @@ to_tsquery('english',t.word)",
+                (tokens, tenant_id, [identity for identity, _ in candidates]),
+            ).fetchall()
+            for row in rows:
+                matched.setdefault(str(row["id"]), set()).add(row["word"])
+        needed = self.settings.lexical_min_coverage * len(groups)
+        lexical = [
+            (identity, score)
+            for identity, score in candidates
+            if sum(1 for group in groups.values() if matched.get(identity, set()) & set(group)) >= needed
         ]
         # A dense similarity alone is insufficient evidence of a documented answer.
         # Only passages with independently matching lexical subject matter are eligible.

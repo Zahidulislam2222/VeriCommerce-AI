@@ -56,8 +56,16 @@ def readiness(config: Settings, engine: RetrievalEngine) -> dict[str, Any]:
     }
 
 
-def authorized(request: Request, config: Settings) -> None:
-    expected = config.ops_token_sha256
+OPS_PURPOSES = {
+    "status": "ops_token_sha256",
+    "backups": "ops_backup_token_sha256",
+    "erasures": "ops_erasure_token_sha256",
+}
+
+
+def authorized(request: Request, config: Settings, purpose: str) -> None:
+    """Each operations purpose accepts only its own token, so a leaked status token cannot record backups."""
+    expected = getattr(config, OPS_PURPOSES[purpose])
     if expected is None or not expected.get_secret_value():
         raise HTTPException(404, "Not Found")
     header = request.headers.get("authorization", "")
@@ -70,7 +78,7 @@ def authorized(request: Request, config: Settings) -> None:
 def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
     @app.post("/api/ops/backups", status_code=201, include_in_schema=False)
     def record_backup(body: BackupRecord, request: Request) -> dict[str, Any]:
-        authorized(request, config)
+        authorized(request, config, "backups")
         identity = str(uuid.uuid4())
         with transaction(config) as db:
             db.execute(
@@ -82,7 +90,7 @@ def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
 
     @app.get("/api/ops/status", include_in_schema=False)
     def status(request: Request) -> dict[str, Any]:
-        authorized(request, config)
+        authorized(request, config, "status")
         try:
             ready = readiness(config, engine)
         except HTTPException:

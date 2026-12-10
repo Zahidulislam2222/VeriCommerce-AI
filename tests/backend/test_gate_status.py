@@ -94,23 +94,29 @@ def test_readiness_is_degraded_but_serving_when_the_configured_model_is_absent(
     expect(normal["assistant"] == "enabled", "assistant state reported")
 
 
+BACKUP_TOKEN = "ops-backup-" + "b" * 40
+
+
 def test_backup_record_requires_the_token_and_feeds_backup_age(settings: Any) -> None:
     digest = SecretStr(hashlib.sha256(TOKEN.encode()).hexdigest())
+    backup_digest = SecretStr(hashlib.sha256(BACKUP_TOKEN.encode()).hexdigest())
     body = {"archive_sha256": "ab" * 32, "archive_bytes": 4096, "kind": "daily"}
-    with app_client(settings, ops_token_sha256=digest) as client:
+    backup = {"Authorization": "Bearer " + BACKUP_TOKEN}
+    tokens = {"ops_token_sha256": digest, "ops_backup_token_sha256": backup_digest}
+    with app_client(settings, **tokens) as client:
         client.headers["Origin"] = "https://testserver"
         denied = client.post("/api/ops/backups", json=body)
-        invalid = client.post(
-            "/api/ops/backups",
-            json={**body, "archive_sha256": "not-a-digest"},
-            headers={"Authorization": "Bearer " + TOKEN},
-        )
-        extra = client.post(
-            "/api/ops/backups", json={**body, "path": "/x"}, headers={"Authorization": "Bearer " + TOKEN}
-        )
-        recorded = client.post("/api/ops/backups", json=body, headers={"Authorization": "Bearer " + TOKEN})
+        status_headers = {"Authorization": "Bearer " + TOKEN}
+        status_token = client.post("/api/ops/backups", json=body, headers=status_headers)
+        malformed = {**body, "archive_sha256": "not-a-digest"}
+        invalid = client.post("/api/ops/backups", json=malformed, headers=backup)
+        extra = client.post("/api/ops/backups", json={**body, "path": "/x"}, headers=backup)
+        recorded = client.post("/api/ops/backups", json=body, headers=backup)
+        cross = client.get("/api/ops/status", headers=backup)
         status = client.get("/api/ops/status", headers={"Authorization": "Bearer " + TOKEN}).json()
     expect(denied.status_code == 401, "recording needs the operations token")
+    expect(status_token.status_code == 401, "the status token cannot record backups")
+    expect(cross.status_code == 401, "the backup token cannot read status")
     expect(invalid.status_code == 422 and extra.status_code == 422, "only a digest, size and kind accepted")
     expect(recorded.status_code == 201, "verified archive recorded")
     expect(status["backup_age_seconds"] < 60, "fresh record resets backup age")

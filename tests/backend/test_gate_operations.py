@@ -53,7 +53,7 @@ def test_transactions_carry_lock_and_idle_timeouts(settings: Any) -> None:
             "current_setting('idle_in_transaction_session_timeout') AS idle"
         ).fetchone()
     expect(row["lock"] == "5s", f"lock_timeout applied, got {row['lock']}")
-    expect(row["idle"] == "30s", f"idle-in-transaction timeout applied, got {row['idle']}")
+    expect(row["idle"] == "1min", f"idle-in-transaction timeout applied, got {row['idle']}")
 
 
 def test_unknown_status_values_are_rejected_by_the_database(settings: Any) -> None:

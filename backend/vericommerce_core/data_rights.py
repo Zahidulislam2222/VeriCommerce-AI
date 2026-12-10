@@ -17,23 +17,31 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import account_repository as accounts
-from .database import Connection, transaction
+from .database import TENANT_TABLES, Connection, transaction
 from .security import rate_limit
 from .settings import Settings, get_settings
 
-# Bounded export: each workspace is already quota-bounded; these are the readable tables.
-EXPORT_QUERIES = {
-    "products": "SELECT id,fields,updated_at FROM products WHERE tenant_id=%s ORDER BY id",
-    "sources": "SELECT s.id,r.metadata,r.created_at FROM sources s JOIN source_revisions r "
-    "ON r.tenant_id=s.tenant_id AND r.id=s.current_revision_id WHERE s.tenant_id=%s ORDER BY s.id",
-    "drafts": "SELECT id,product_id,status,created_at,approved_at FROM drafts WHERE tenant_id=%s "
-    "ORDER BY created_at",
-    "audit_events": "SELECT action,entity_id,created_at FROM audit_events WHERE tenant_id=%s "
-    "ORDER BY created_at",
-}
+# Every workspace table is exported in full for workspaces the account owns, except sealed
+# credentials. Each workspace is quota-bounded. Uploaded files are listed, not embedded.
+EXPORT_EXCLUDED_COLUMNS = {"shopify_connections": {"encrypted_tokens"}}
+
+
+def workspace_export(db: Connection, tenant: str) -> dict[str, Any]:
+    result: dict[str, Any] = {"tenant_id": tenant}
+    for table in TENANT_TABLES:
+        rows = db.execute(
+            sql.SQL("SELECT * FROM {} WHERE tenant_id=%s").format(sql.Identifier(table)), (tenant,)
+        ).fetchall()
+        hidden = EXPORT_EXCLUDED_COLUMNS.get(table, set())
+        result[table] = [{key: value for key, value in row.items() if key not in hidden} for row in rows]
+    result["member_invitations"] = db.execute(
+        "SELECT email,role,created_at FROM member_invitations WHERE tenant_id=%s", (tenant,)
+    ).fetchall()
+    return result
 
 
 class DeleteAccount(BaseModel):
@@ -113,24 +121,18 @@ def install(app: FastAPI, settings: Settings) -> None:
             sessions = db.execute(
                 "SELECT count(*) AS n FROM account_sessions WHERE account_id=%s", (identity["id"],)
             ).fetchone()
-            solo, _ = owned_workspaces(db, identity["id"])
+        owned = [str(row["tenant_id"]) for row in memberships if row["role"] == "owner"]
         workspaces = []
-        for tenant in solo:
+        for tenant in owned:
             with transaction(settings, tenant) as db:
-                workspaces.append(
-                    {
-                        "tenant_id": tenant,
-                        **{
-                            name: db.execute(sql, (tenant,)).fetchall()
-                            for name, sql in EXPORT_QUERIES.items()
-                        },
-                    }
-                )
+                workspaces.append(workspace_export(db, tenant))
         document = {
             "account": account,
             "memberships": memberships,
             "active_sessions": sessions["n"] if sessions else 0,
-            "solely_owned_workspaces": workspaces,
+            "owned_workspaces": workspaces,
+            "shared_workspaces_note": "Content of workspaces you belong to but do not own is controlled by "
+            "their owners; your membership and role are listed above.",
         }
         from fastapi.encoders import jsonable_encoder
 
@@ -173,7 +175,7 @@ def install(app: FastAPI, settings: Settings) -> None:
 
     @app.get("/api/ops/erasures", include_in_schema=False)
     def erasures(request: Request, after: str | None = Query(default=None, max_length=40)) -> dict[str, Any]:
-        authorized(request, settings)
+        authorized(request, settings, "erasures")
         with transaction(settings) as db:
             rows = db.execute(
                 "SELECT id,account_id,tenant_ids,erased_at FROM erasure_log "

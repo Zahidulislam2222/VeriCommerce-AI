@@ -201,10 +201,17 @@ def require_owner(request: Request) -> dict[str, Any]:
     return identity
 
 
-def lock_owner(db: Connection, identity: dict[str, Any], require_active_tenant: bool = True) -> str:
-    """Recheck authorization inside the same tenant lock as the protected mutation."""
+def lock_owner(
+    db: Connection, identity: dict[str, Any], require_active_tenant: bool = True, workspace_lock: bool = True
+) -> str:
+    """Recheck authorization inside the same tenant lock as the protected mutation.
+
+    `workspace_lock=False` rechecks ownership without serializing the whole workspace, for steps
+    that change no workspace content (a store token refresh holding only its own row lock).
+    """
     tenant = str(identity["active_tenant_id"])
-    tenant_lock(db, tenant)
+    if workspace_lock:
+        tenant_lock(db, tenant)
     row = db.execute(
         "SELECT role FROM memberships WHERE tenant_id=%s AND account_id=%s", (tenant, identity["id"])
     ).fetchone()
@@ -226,3 +233,29 @@ def members(db: Connection, tenant: str) -> list[dict[str, Any]]:
             (tenant,),
         ).fetchall()
     )
+
+
+def invitations(db: Connection, tenant: str) -> list[dict[str, Any]]:
+    return list(
+        db.execute(
+            "SELECT email,role,created_at FROM member_invitations WHERE tenant_id=%s ORDER BY email",
+            (tenant,),
+        ).fetchall()
+    )
+
+
+def accept_invitations(db: Connection, account_id: str, email: str, settings: Settings) -> None:
+    """Turn pending invitations for a confirmed address into memberships, within member limits."""
+    rows = db.execute(
+        "DELETE FROM member_invitations WHERE email=%s RETURNING tenant_id,role", (email.lower(),)
+    ).fetchall()
+    for row in rows:
+        count = db.execute(
+            "SELECT count(*) AS n FROM memberships WHERE tenant_id=%s", (row["tenant_id"],)
+        ).fetchone()
+        if count and count["n"] >= settings.account_max_members:
+            continue
+        db.execute(
+            "INSERT INTO memberships(tenant_id,account_id,role) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
+            (row["tenant_id"], account_id, row["role"]),
+        )

@@ -73,6 +73,8 @@ CREATE TABLE account_mfa (
     encrypted_secret text NOT NULL,
     enabled_at timestamptz,
     last_step bigint NOT NULL DEFAULT 0,
+    -- SHA-256 digests of unused single-use recovery codes; a used code is removed.
+    recovery_codes text[] NOT NULL DEFAULT '{}',
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -119,3 +121,15 @@ ALTER TABLE assistant_feedback FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_only ON assistant_feedback USING
     (tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid)
     WITH CHECK(tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid);
+
+-- Adding a member records an invitation for the address whether or not an account exists,
+-- so owners cannot test which addresses are registered. It becomes a membership when the
+-- address's owner signs in or confirms the address.
+CREATE TABLE member_invitations (
+    tenant_id uuid NOT NULL REFERENCES demo_sessions(tenant_id) ON DELETE CASCADE,
+    email text NOT NULL CHECK (email = lower(email) AND length(email) BETWEEN 3 AND 254),
+    role text NOT NULL CHECK (role IN ('owner','reviewer','editor','viewer')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, email)
+);
+CREATE INDEX member_invitations_email ON member_invitations(email);
