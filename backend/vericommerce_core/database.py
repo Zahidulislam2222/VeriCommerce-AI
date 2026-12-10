@@ -46,6 +46,7 @@ GLOBAL_TABLES = (
     "shopify_bindings",
     "shopify_oauth_states",
     "ops_backups",
+    "ops_heartbeats",
     "email_tokens",
     "account_mfa",
     "erasure_log",

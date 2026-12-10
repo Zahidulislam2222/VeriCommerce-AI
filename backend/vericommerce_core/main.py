@@ -19,8 +19,8 @@ from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
 from . import account_repository as accounts
-from . import account_routes, idempotency, repository, shopify_routes
-from .database import TENANT_TABLES, check_runtime_role, tenant_lock, transaction
+from . import account_routes, idempotency, operations, repository, shopify_routes
+from .database import tenant_lock, transaction
 from .jobs import enqueue, job_output
 from .models import CatalogInput, DraftInput, EmptyBody, SearchInput
 from .observability import RequestContext, configure_logging, log
@@ -56,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContext)
     account_routes.install(app, config)
     shopify_routes.install(app, config)
+    operations.install(app, config, engine)
     from .phase_routes import router
 
     app.include_router(router)
@@ -75,20 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/readyz")
     def ready() -> dict[str, Any]:
-        try:
-            with transaction(config) as db:
-                check_runtime_role(db)
-                db.execute("SELECT 1 FROM demo_sessions LIMIT 1")
-                protected = db.execute(
-                    "SELECT count(*) AS n FROM pg_class WHERE relname=ANY(%s) "
-                    "AND relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity",
-                    (list(TENANT_TABLES),),
-                ).fetchone()
-                if protected is None or protected["n"] != len(TENANT_TABLES):
-                    raise RuntimeError("Tenant RLS policy readiness failed")
-        except Exception as exc:
-            raise HTTPException(503, "Database readiness failed: " + type(exc).__name__) from None
-        return {"status": "ready", "demo": True, "database": "postgresql_rls", "retrieval": engine.status()}
+        return operations.readiness(config, engine)
 
     def session_record(request: Request) -> dict[str, Any] | None:
         identity = accounts.account_identity(request, required=False)

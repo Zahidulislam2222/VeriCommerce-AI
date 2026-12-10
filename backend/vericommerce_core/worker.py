@@ -30,11 +30,19 @@ def run() -> None:
     heartbeat = settings.worker_heartbeat_path
     heartbeat.parent.mkdir(parents=True, exist_ok=True)
     log(logging.INFO, "worker.started")
+    recorded = 0.0
     while running:
         try:
             worked = process_one(settings)
             with transaction(settings) as db:
                 db.execute("DELETE FROM demo_sessions WHERE mode='demo' AND expires_at<=now()")
+                # Bounded write rate: the shared liveness record is refreshed, not appended.
+                if time.monotonic() - recorded >= settings.worker_heartbeat_timeout_seconds / 3:
+                    db.execute(
+                        "INSERT INTO ops_heartbeats(component,seen_at) VALUES('worker',now()) "
+                        "ON CONFLICT(component) DO UPDATE SET seen_at=EXCLUDED.seen_at"
+                    )
+                    recorded = time.monotonic()
             descriptor = os.open(heartbeat, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
             with os.fdopen(descriptor, "w") as stream:
                 stream.write(str(time.time()))

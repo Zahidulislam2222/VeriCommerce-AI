@@ -26,6 +26,32 @@ CREATE TABLE ops_backups (
 );
 CREATE INDEX ops_backups_completed ON ops_backups(completed_at);
 
+-- Liveness of background components, written by the worker at a bounded interval.
+CREATE TABLE ops_heartbeats (
+    component text PRIMARY KEY CHECK (component IN ('worker')),
+    seen_at timestamptz NOT NULL
+);
+
+-- Aggregate queue health for the operations status endpoint. Only counts leave the
+-- function; it refuses to run when its owner could not see every tenant's rows,
+-- so it never reports a silently empty queue.
+CREATE FUNCTION ops_job_summary()
+RETURNS TABLE(queued bigint, running bigint, oldest_queued_seconds double precision, failed_24h bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'ops_job_summary owner must bypass row security';
+    END IF;
+    RETURN QUERY SELECT
+        count(*) FILTER (WHERE j.status = 'queued'),
+        count(*) FILTER (WHERE j.status = 'running'),
+        coalesce(extract(epoch FROM now() - min(j.created_at) FILTER (WHERE j.status = 'queued')), 0)::double precision,
+        count(*) FILTER (WHERE j.status = 'failed' AND j.created_at > now() - interval '24 hours')
+    FROM jobs j;
+END
+$$;
+REVOKE ALL ON FUNCTION ops_job_summary() FROM PUBLIC;
+
 ALTER TABLE accounts ADD COLUMN email_verified_at timestamptz;
 ALTER TABLE account_sessions ADD COLUMN mfa_verified_at timestamptz;
 
