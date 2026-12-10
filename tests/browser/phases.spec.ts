@@ -505,15 +505,43 @@ test('contract recommendations show cited reasons, constraints and the disabled 
   await open(page, 'recommend');
   const panel = page.getByRole('region', { name: 'Evidence-ranked recommendations' });
   await panel.getByLabel('What is the shopper looking for?').fill('wireless bluetooth listening');
-  await panel.getByRole('button', { name: 'Recommend' }).click();
+  await panel.getByRole('button', { name: 'Recommend', exact: true }).click();
   await expect(panel.getByText('Recommendations are not enabled on this server.')).toBeVisible();
   enabled = true;
   await panel.getByLabel('Must mention').fill('bluetooth');
-  await panel.getByRole('button', { name: 'Recommend' }).click();
+  await panel.getByRole('button', { name: 'Recommend', exact: true }).click();
   await expect(panel.getByRole('heading', { name: 'Forma One' })).toBeVisible();
   await expect(panel.getByText('Connectivity: Bluetooth 5.3')).toBeVisible();
   await expect(panel.getByText(/missing a required term 1/)).toBeVisible();
   expect(bodies.at(-1)).toMatchObject({ query: 'wireless bluetooth listening', required_terms: ['bluetooth'], category: null });
   const results = await new AxeBuilder({ page }).include('[aria-labelledby="recommendations-title"]').analyze();
   expect(results.violations).toEqual([]);
+});
+
+test('contract recommendations work from the keyboard alone', async ({ page }) => {
+  await mock(page);
+  await page.route('**/api/recommendations', (route) => route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify({ method: 'keyword', dense_available: false, diversity: 0.7, considered: 3, excluded: { category: 0, required_terms: 0, excluded: 0, no_matching_evidence: 2 }, results: [{ product_id: 'arc-light', name: 'Arc Light', category: 'Objects', relevance: 0.5, mmr: 0.35, parts: { lexical: 0.5, dense: 0 }, constraints: {}, explanation: [{ passage_id: 'p9', product_id: 'arc-light', product_name: 'Arc Light', source_id: 'arc-spec', source_name: 'Arc spec', source_version: 'v1', page: '', text: 'Material: Brushed aluminum', matched_terms: ['aluminum'] }] }] }) }));
+  await open(page, 'recommend');
+  const query = page.getByLabel('What is the shopper looking for?');
+  await query.focus();
+  await page.keyboard.type('brushed aluminum');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Category')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Must mention')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Recommend', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Arc Light' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'products ranked' })).toBeVisible();
+});
+
+test('contract model lab tables and card are reachable by keyboard', async ({ page }) => {
+  await mock(page);
+  await open(page, 'lab');
+  const lab = page.getByRole('region', { name: 'Model lab' });
+  await expect(lab).toBeVisible();
+  const splits = lab.getByRole('region', { name: 'Dataset splits' });
+  await splits.focus();
+  await expect(splits).toBeFocused();
 });
