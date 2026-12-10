@@ -40,6 +40,8 @@ class FakeStore:
         self.missing = False  # the product no longer exists in the store
         self.valid: set[str] = set()  # issued, unrevoked fixture credentials (generated per grant)
         self.grants = 0
+        self.scope = "read_products,write_products"
+        self.read_timeouts = 0  # reads that time out (store unreachable)
 
     def product(self) -> dict[str, Any]:
         return {
@@ -79,7 +81,7 @@ class FakeStore:
             self.grants += 1
             body = {
                 "access_token": issued,
-                "scope": "read_products,write_products",
+                "scope": self.scope,
                 "expires_in": 86399,
             }
             return httpx.Response(200, json=body)
@@ -91,6 +93,9 @@ class FakeStore:
             products = {"nodes": [self.product()], "pageInfo": {"hasNextPage": False}}
             return httpx.Response(200, json={"data": {"products": products}}, headers=version)
         if "VeriCommerceProductValue" in query:
+            if self.read_timeouts:
+                self.read_timeouts -= 1
+                raise httpx.ReadTimeout("simulated unreachable store")
             refused_after_write = self.unauthorised_reads_after_write and 0 < self.refuse_from_write <= len(
                 self.writes
             )
@@ -354,6 +359,10 @@ def test_timeouts_before_applying_end_unknown_and_store_errors_fail(setup: Any) 
     drain(settings)
     record = publication(client, preview["publication"]["id"])
     expect(record["status"] == "failed" and "refused" in record["error"], str(record))
+    expect(
+        "nothing was changed" in record["error"] and "nothing was sent" not in record["error"],
+        record["error"],
+    )
 
 
 def test_cancel_before_sending_and_reformatted_html_still_reads_back(setup: Any) -> None:
@@ -594,6 +603,8 @@ def test_a_second_reversal_that_sends_nothing_returns_to_its_earlier_state(setup
                 db.execute("UPDATE ops_flags SET enabled=false WHERE name='publishing_paused'")
         record = publication(client, identity)
         expect(record["status"] == earlier and "nothing was sent" in record["error"], str(record))
+        if earlier == "reversal_failed":
+            expect("still unknown" in record["error"], record["error"])
     with transaction(settings, tenant) as db:
         db.execute("UPDATE publications SET status='reversal_failed' WHERE id=%s", (identity,))
     writes = len(store.writes)
@@ -631,6 +642,12 @@ def test_abandoned_jobs_settle_by_whether_a_write_was_attempted(setup: Any) -> N
             settle_abandoned(db, tenant, settings)
         record = publication(client, identity)
         expect(record["status"] == expected, f"{working}/{attempted}/{earlier}: {record}")
+        if working == "sending":
+            expect(record["completed_at"] is not None, "a settled publish records when it ended")
+        if earlier == "reversal_failed":
+            expect("still unknown" in record["error"], record["error"])
+        if attempted:
+            expect("Outcome unknown" in record["error"], record["error"])
         with transaction(settings, tenant) as db:
             db.execute("UPDATE publications SET status='cancelled' WHERE id=%s", (identity,))
 
@@ -728,3 +745,74 @@ def test_outcomes_are_fenced_on_the_job_claim_and_the_lease_covers_a_store_call(
     values.update(worker_lease_seconds=30, shopify_operation_timeout_seconds=30)
     with pytest.raises(ValidationError):
         Settings(**values)
+
+
+def test_a_matching_merchant_edit_before_any_write_is_a_conflict_not_success(setup: Any) -> None:
+    client, settings, store, _ = setup
+    preview = previewed(client, approved_draft(client, settings))
+    client.post(
+        f"/api/publishing/{preview['publication']['id']}/confirm", json={"binding": preview["binding"]}
+    )
+    store.value = preview["publication"]["target_value"]  # someone else put the same text there first
+    drain(settings)
+    record = publication(client, preview["publication"]["id"])
+    expect(record["status"] == "conflict" and store.writes == [], str(record))
+    expect(record["written_value"] is None, "a value we did not write is never recorded as ours")
+
+
+def test_missing_scope_fails_at_once_and_an_unreachable_store_fails_without_unknown(setup: Any) -> None:
+    from vericommerce_core import publisher_client
+
+    client, settings, store, _ = setup
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    publisher_client._tokens.clear()
+    store.scope = "read_products"
+    grants = store.grants
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+    drain(settings)
+    record = publication(client, identity)
+    expect(record["status"] == "failed" and "nothing was sent" in record["error"], str(record))
+    expect(store.grants == grants + 1, "a missing scope is not retried")
+    store.scope = "read_products,write_products"
+    publisher_client._tokens.clear()
+
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    store.read_timeouts = 100
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+    drain(settings)
+    store.read_timeouts = 0
+    record = publication(client, identity)
+    expect(record["status"] == "failed" and "could not be reached" in record["error"], str(record))
+    expect(store.writes == [], "nothing was written")
+
+
+def test_a_stale_worker_cannot_mark_or_write_after_its_lease_expired(setup: Any) -> None:
+    from vericommerce_core import publishing
+    from vericommerce_core.database import transaction
+
+    client, settings, store, tenant = setup
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+    with transaction(settings, tenant) as db:
+        job = dict(
+            db.execute(
+                "SELECT j.* FROM jobs j JOIN publications p ON p.job_id=j.id WHERE p.id=%s", (identity,)
+            ).fetchone()
+        )
+        # Claimed once, but the lease has already run out (another worker may claim it now).
+        db.execute(
+            "UPDATE jobs SET status='running',attempts=1,lease_until=now()-interval '1 second' "
+            "WHERE tenant_id=%s AND id=%s",
+            (tenant, job["id"]),
+        )
+    result = publishing.run_job(settings, tenant, job, 1)
+    expect(result["status"] == "fenced", str(result))
+    expect(store.writes == [], "the stale worker wrote nothing")
+    with transaction(settings, tenant) as db:
+        row = db.execute("SELECT write_attempted FROM publications WHERE id=%s", (identity,)).fetchone()
+        expect(row["write_attempted"] is False, "and left no write marker")
+        db.execute("UPDATE jobs SET status='failed' WHERE tenant_id=%s AND id=%s", (tenant, job["id"]))
+        db.execute("UPDATE publications SET status='cancelled' WHERE id=%s", (identity,))

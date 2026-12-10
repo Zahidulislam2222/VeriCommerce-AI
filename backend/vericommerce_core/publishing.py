@@ -564,13 +564,22 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
                 "The store value changed since review; nothing was written. Reconcile it manually.",
             )
         with transaction(settings, tenant_id) as db:
-            marked = db.execute(
-                "UPDATE publications p SET write_attempted=true FROM jobs j WHERE p.tenant_id=%s AND p.id=%s "
-                "AND p.status=%s AND j.tenant_id=p.tenant_id AND j.id=%s AND j.status='running' "
-                "AND j.attempts=%s "
-                "RETURNING p.id",
-                (tenant_id, publication_id, working, job["id"], attempt),
+            # Lock the claim and require an unexpired lease, so a worker whose lease ran out cannot mark
+            # (and then write) while another worker has already claimed the job and read no marker.
+            claim = db.execute(
+                "SELECT 1 FROM jobs WHERE tenant_id=%s AND id=%s AND status='running' AND attempts=%s "
+                "AND lease_until>clock_timestamp() FOR UPDATE",
+                (tenant_id, job["id"], attempt),
             ).fetchone()
+            marked = (
+                db.execute(
+                    "UPDATE publications SET write_attempted=true WHERE tenant_id=%s AND id=%s AND status=%s "
+                    "RETURNING id",
+                    (tenant_id, publication_id, working),
+                ).fetchone()
+                if claim
+                else None
+            )
         if marked is None:
             return {"publication_id": publication_id, "status": "fenced"}
         sent = True
@@ -603,6 +612,13 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
                 None,
                 str(exc)[:300] + ". " + UNKNOWN_MESSAGE,
             )
+        if isinstance(exc, ChangeRefused):
+            # The write reached the store and was refused by its validation: nothing changed.
+            status = "failed" if kind == "publish" else publication.get("reverse_from") or "succeeded"
+            refused = "The store refused the change (" + str(exc)[:300] + "); nothing was changed."
+            if kind == "reverse":
+                refused += " " + EARLIER[status]
+            return finish(settings, tenant_id, job, attempt, working, status, None, refused)
         status, message = unsent(kind, publication, str(exc)[:400])
         return finish(settings, tenant_id, job, attempt, working, status, None, message)
     except (HTTPException, WriteOutcomeUnknown) as exc:
@@ -638,6 +654,8 @@ def settle_abandoned(db: Connection, tenant_id: str, settings: Settings) -> None
         "WHEN p.status IN ('queued','sending') THEN 'failed' "
         "ELSE coalesce(p.reverse_from,'succeeded') END,"
         "error=CASE WHEN p.write_attempted THEN %s "
+        "WHEN p.reverse_from='reversal_failed' THEN 'The background job ended before sending; nothing was "
+        "sent. The earlier restore''s outcome is still unknown; check the store.' "
         "ELSE 'The background job ended before sending; nothing was sent.' END,"
         "completed_at=CASE WHEN p.status IN ('queued','sending') THEN now() ELSE p.completed_at END "
         "FROM jobs j WHERE p.tenant_id=%s AND j.tenant_id=p.tenant_id AND j.id=p.job_id "
