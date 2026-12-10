@@ -122,7 +122,7 @@ def process_one(settings: Settings) -> bool:
             )
             from .publishing import settle_abandoned
 
-            settle_abandoned(db, tenant_id)
+            settle_abandoned(db, tenant_id, settings)
             row = db.execute(
                 "SELECT * FROM jobs WHERE tenant_id=%s AND attempts<%s AND available_at<=now() "
                 "AND (status='queued' OR (status='running' AND lease_until<now())) "

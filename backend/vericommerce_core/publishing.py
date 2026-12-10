@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import idempotency
 from .account_repository import account_identity
-from .database import Connection, transaction
+from .database import Connection, tenant_lock, transaction
 from .jobs import enqueue
 from .models import EmptyBody
 from .observability import log
@@ -208,6 +208,13 @@ def import_catalog(_: EmptyBody, request: Request) -> dict[str, Any]:
     # Provider reads run with no transaction or lock held.
     records = publisher(settings, request).catalog()
     with authorized_transaction(request, tenant_id, "shopify") as db:
+        tenant_lock(db, tenant_id)
+        if db.execute(
+            "SELECT 1 FROM shopify_connections WHERE tenant_id=%s AND status='connected'", (tenant_id,)
+        ).fetchone():
+            raise HTTPException(
+                409, "Disconnect the read-only store before using this workspace for publishing"
+            )
         try:
             db.execute(
                 "INSERT INTO publishing_targets(tenant_id,shop,bound_by) VALUES(%s,%s,%s) "
@@ -345,6 +352,8 @@ def confirm(publication_id: UUID, body: ConfirmInput, request: Request) -> dict[
             or draft["source_fingerprint"] != row["source_fingerprint"]
         ):
             raise HTTPException(409, "The draft or its evidence changed after review; preview again")
+        if comparable(row["before_value"]) == comparable(row["target_value"]):
+            raise HTTPException(409, "The store already shows this text; there is nothing to publish")
         if publishing_paused(db):
             raise HTTPException(409, "Publishing is paused by the operator; nothing was sent")
         try:
@@ -409,8 +418,9 @@ def reverse(publication_id: UUID, _: EmptyBody, request: Request) -> dict[str, A
             with db.transaction():
                 job = enqueue(db, tenant_id, "reverse", {"publication_id": str(publication_id)}, settings)
                 db.execute(
-                    "UPDATE publications SET status='reverse_queued',job_id=%s WHERE tenant_id=%s AND id=%s",
-                    (job["id"], tenant_id, str(publication_id)),
+                    "UPDATE publications SET status='reverse_queued',job_id=%s,reverse_from=%s,"
+                    "write_attempted=false WHERE tenant_id=%s AND id=%s",
+                    (job["id"], row["status"], tenant_id, str(publication_id)),
                 )
         except psycopg.errors.UniqueViolation:
             raise HTTPException(409, "Another change to this product is already in progress") from None
@@ -426,6 +436,22 @@ DONE = {"publish": "succeeded", "reverse": "reversed"}
 CONFLICT = {"publish": "conflict", "reverse": "reversal_conflict"}
 UNKNOWN = {"publish": "unknown", "reverse": "reversal_failed"}
 UNKNOWN_MESSAGE = "Outcome unknown: a change may have reached the store. Check the store before trying again."
+EARLIER = {
+    "succeeded": "The published text remains.",
+    "reversal_failed": "The earlier restore's outcome is still unknown; check the store.",
+    "reversal_conflict": "The store's changed text was left as it is.",
+}
+
+
+def unsent(kind: str, publication: dict[str, Any], reason: str) -> tuple[str, str]:
+    """Outcome when this job provably sent nothing.
+
+    A publish failed; a reversal returns to the status it started from.
+    """
+    if kind == "publish":
+        return "failed", reason + "; nothing was sent."
+    earlier = publication.get("reverse_from") or "succeeded"
+    return earlier, reason + "; nothing was sent. " + EARLIER[earlier]
 
 
 def finish(
@@ -482,8 +508,8 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
         if row is None or row["status"] not in (queued, working) or str(row["job_id"]) != str(job["id"]):
             return {"publication_id": publication_id, "status": row["status"] if row else "missing"}
         publication = dict(row)
-        # An earlier attempt reached `working`, so it may already have written to the store.
-        earlier_attempt = publication["status"] == working
+        # Only a recorded write attempt (this job, any earlier attempt) means the store may have changed.
+        earlier_write = bool(publication["write_attempted"])
         refusal = None
         if not settings.publishing_enabled or publication["shop"] != settings.publisher_shop:
             refusal = "Publishing to this store is not enabled"
@@ -494,13 +520,10 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
             (working, tenant_id, publication_id),
         )
     if refusal is not None:
-        if earlier_attempt:
-            outcome = UNKNOWN[kind]
-            message = refusal + " during a retry. " + UNKNOWN_MESSAGE
-        elif kind == "publish":
-            outcome, message = "failed", refusal + " before sending; nothing was sent."
+        if earlier_write:
+            outcome, message = UNKNOWN[kind], refusal + " during a retry. " + UNKNOWN_MESSAGE
         else:
-            outcome, message = "succeeded", refusal + " before restoring; the published text remains."
+            outcome, message = unsent(kind, publication, refusal)
         return finish(settings, tenant_id, job, attempt, working, outcome, None, message)
     if kind == "publish":
         expected, desired = publication["before_value"], publication["target_value"]
@@ -513,8 +536,11 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
     try:
         client = publisher(settings)
         live = client.read(publication["remote_id"])
+        # A store already showing the desired text is "done" only when a write of ours may have put it
+        # there; otherwise a merchant edit that happens to match is still a change we did not make.
+        ours_possible = earlier_write or publication.get("reverse_from") == "reversal_failed"
         if live != expected:
-            if comparable(live) == comparable(desired):
+            if ours_possible and comparable(live) == comparable(desired):
                 # Already applied, for example after a crash between the write and its acknowledgement.
                 return finish(
                     settings,
@@ -537,6 +563,16 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
                 None,
                 "The store value changed since review; nothing was written. Reconcile it manually.",
             )
+        with transaction(settings, tenant_id) as db:
+            marked = db.execute(
+                "UPDATE publications p SET write_attempted=true FROM jobs j WHERE p.tenant_id=%s AND p.id=%s "
+                "AND p.status=%s AND j.tenant_id=p.tenant_id AND j.id=%s AND j.status='running' "
+                "AND j.attempts=%s "
+                "RETURNING p.id",
+                (tenant_id, publication_id, working, job["id"], attempt),
+            ).fetchone()
+        if marked is None:
+            return {"publication_id": publication_id, "status": "fenced"}
         sent = True
         client.write(publication["remote_id"], desired)
         after = client.read(publication["remote_id"])
@@ -556,7 +592,7 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
         )
     except PublishRejected as exc:
         # The store validated and refused the write (not applied), or the product disappeared.
-        if not isinstance(exc, ChangeRefused) and (sent or earlier_attempt):
+        if not isinstance(exc, ChangeRefused) and (sent or earlier_write):
             return finish(
                 settings,
                 tenant_id,
@@ -567,58 +603,48 @@ def run_job(settings: Settings, tenant_id: str, job: dict[str, Any], attempt: in
                 None,
                 str(exc)[:300] + ". " + UNKNOWN_MESSAGE,
             )
-        return finish(
-            settings,
-            tenant_id,
-            job,
-            attempt,
-            working,
-            "failed" if kind == "publish" else "succeeded",
-            None,
-            str(exc)[:500],
-        )
+        status, message = unsent(kind, publication, str(exc)[:400])
+        return finish(settings, tenant_id, job, attempt, working, status, None, message)
     except (HTTPException, WriteOutcomeUnknown) as exc:
         detail = str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
         credentials = isinstance(exc, HTTPException) and exc.status_code in {403, 409}
-        possibly_written = sent or earlier_attempt
-        if credentials and not possibly_written:
-            return finish(
-                settings,
-                tenant_id,
-                job,
-                attempt,
-                working,
-                "failed" if kind == "publish" else "succeeded",
-                None,
-                detail[:300] + "; nothing was sent.",
-            )
-        if attempt >= settings.worker_max_attempts:
+        possibly_written = sent or earlier_write
+        final = attempt >= settings.worker_max_attempts
+        # 403: the credential lacks the scope (permanent). 409: refused token, already dropped from the
+        # cache, so a retry with a fresh token may succeed.
+        permanent = isinstance(exc, HTTPException) and exc.status_code == 403
+        if credentials and not possibly_written and (permanent or final):
+            status, message = unsent(kind, publication, detail[:300])
+            return finish(settings, tenant_id, job, attempt, working, status, None, message)
+        if final:
             if possibly_written:
                 return finish(
                     settings, tenant_id, job, attempt, working, UNKNOWN[kind], None, UNKNOWN_MESSAGE
                 )
-            return finish(
-                settings,
-                tenant_id,
-                job,
-                attempt,
-                working,
-                "failed" if kind == "publish" else "succeeded",
-                None,
-                "The store could not be reached after bounded retries; nothing was sent.",
+            status, message = unsent(
+                kind, publication, "The store could not be reached after bounded retries"
             )
+            return finish(settings, tenant_id, job, attempt, working, status, None, message)
         # Retried (not terminal): the next attempt reads the store before writing.
         raise WriteOutcomeUnknown("Store call failed: " + detail[:200]) from None
 
 
-def settle_abandoned(db: Connection, tenant_id: str) -> None:
+def settle_abandoned(db: Connection, tenant_id: str, settings: Settings) -> None:
     """Publications whose job ended without finishing (worker died on its last attempt)."""
-    db.execute(
-        "UPDATE publications p SET status=CASE p.status WHEN 'sending' THEN 'unknown' "
-        "WHEN 'reversing' THEN 'reversal_failed' WHEN 'reverse_queued' THEN 'succeeded' ELSE 'failed' END,"
-        "error=CASE WHEN p.status IN ('sending','reversing') THEN %s "
-        "ELSE 'The background job ended before sending; nothing was sent.' END "
+    rows = db.execute(
+        "UPDATE publications p SET status=CASE "
+        "WHEN p.write_attempted AND p.status IN ('queued','sending') THEN 'unknown' "
+        "WHEN p.write_attempted THEN 'reversal_failed' "
+        "WHEN p.status IN ('queued','sending') THEN 'failed' "
+        "ELSE coalesce(p.reverse_from,'succeeded') END,"
+        "error=CASE WHEN p.write_attempted THEN %s "
+        "ELSE 'The background job ended before sending; nothing was sent.' END,"
+        "completed_at=CASE WHEN p.status IN ('queued','sending') THEN now() ELSE p.completed_at END "
         "FROM jobs j WHERE p.tenant_id=%s AND j.tenant_id=p.tenant_id AND j.id=p.job_id "
-        "AND j.status='failed' AND p.status IN ('queued','sending','reverse_queued','reversing')",
+        "AND j.status='failed' AND p.status IN ('queued','sending','reverse_queued','reversing') "
+        "RETURNING p.id,p.status",
         (UNKNOWN_MESSAGE, tenant_id),
-    )
+    ).fetchall()
+    for row in rows:
+        audit(db, tenant_id, "publication." + row["status"], str(row["id"]), settings)
+        log(logging.WARNING, "publication.abandoned", publication_id=str(row["id"]), status=row["status"])

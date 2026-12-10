@@ -36,6 +36,11 @@ CREATE TABLE publications (
         'preview','queued','sending','succeeded','failed','conflict','cancelled','unknown',
         'reverse_queued','reversing','reversed','reversal_conflict','reversal_failed')),
     job_id uuid,
+    -- Set (in its own commit) just before each store write; a refused or abandoned job without it
+    -- provably sent nothing in that job.
+    write_attempted boolean NOT NULL DEFAULT false,
+    -- The status a reversal started from, restored when the reversal sends nothing.
+    reverse_from text CHECK (reverse_from IS NULL OR reverse_from IN ('succeeded','reversal_failed','reversal_conflict')),
     written_value text,
     error text,
     created_at timestamptz NOT NULL DEFAULT now(),

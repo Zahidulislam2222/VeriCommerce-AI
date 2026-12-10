@@ -181,6 +181,7 @@ def install(app: FastAPI, settings: Settings) -> None:
         # exchange and identity query run with no transaction or lock held.
         with transaction(settings, tenant) as db:
             accounts.lock_owner(db, identity, require_active_tenant=False)
+        not_publishing(tenant)
         provider = client()
         tokens = provider.exchange(shop, code=code)
         data = provider.graphql(shop, tokens["access_token"], "identity")
@@ -193,6 +194,11 @@ def install(app: FastAPI, settings: Settings) -> None:
             raise HTTPException(403, "Shopify store identity verification failed")
         with transaction(settings, tenant) as db:
             accounts.lock_owner(db, identity, require_active_tenant=False)
+            tenant_lock(db, tenant)
+            if db.execute("SELECT 1 FROM publishing_targets WHERE tenant_id=%s", (tenant,)).fetchone():
+                raise HTTPException(
+                    409, "This workspace publishes to a development store; use another workspace for this"
+                )
             try:
                 db.execute(
                     "INSERT INTO shopify_bindings(shop,tenant_id,status) VALUES(%s,%s,'connected') "

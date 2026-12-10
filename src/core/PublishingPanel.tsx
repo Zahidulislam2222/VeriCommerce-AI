@@ -73,6 +73,7 @@ export default function PublishingPanel({ drafts, account, busy, run, refresh }:
         <label>{text.draft}<select required disabled={busy || !canApprove} value={draft} onChange={(event) => { setDraft(event.target.value); setPreview(null); }}><option value="">{copy.common.select}</option>{approved.map((item) => <option key={item.id} value={item.id}>{item.product_name} · {item.id.slice(0, 8)}</option>)}</select></label>
         <button className="button" disabled={busy || !draft || !canApprove}>{text.preview}</button>
       </form>
+      <p>{text.variantNote}</p>
       {!approved.length && <p>{text.noApproved}</p>}
       {!canApprove && <p>{text.approverOnly}</p>}
       {preview && <div className="phase-stack" aria-live="polite">
@@ -84,7 +85,7 @@ export default function PublishingPanel({ drafts, account, busy, run, refresh }:
         <p role="timer" aria-live="off">{remaining > 0 ? `${text.expiresIn} ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}` : text.expired}</p>
         <p>{text.claimsNote}</p>
         <div className="phase-actions">
-          <button className="button" disabled={busy || remaining <= 0 || !!state.paused} onClick={() => act(async () => { await postOnce(`${path}/${preview.publication.id}/confirm`, { binding: preview.binding }); setPreview(null); setNotice(text.queued); })}>{text.confirm}</button>
+          <button className="button" disabled={busy || remaining <= 0 || !!state.paused || preview.unchanged} onClick={() => act(async () => { await postOnce(`${path}/${preview.publication.id}/confirm`, { binding: preview.binding }); setPreview(null); setNotice(text.queued); })}>{text.confirm}</button>
           <button className="button button-outline" disabled={busy} onClick={() => act(async () => { await post(`${path}/${preview.publication.id}/cancel`, {}); setPreview(null); })}>{text.discard}</button>
         </div>
       </div>}
@@ -99,7 +100,7 @@ export default function PublishingPanel({ drafts, account, busy, run, refresh }:
         {(item.status === 'conflict' || item.status === 'reversal_conflict' || item.status === 'unknown') && <p>{text.reconcile}</p>}
         <div className="phase-actions">
           {item.status === 'queued' && <button className="button button-outline" disabled={busy || !canApprove} onClick={() => act(async () => { await post(`${path}/${item.id}/cancel`, {}); })}>{text.cancel}</button>}
-          {item.status === 'succeeded' && <button className="button button-outline" disabled={busy || !canApprove || !!state.paused} onClick={() => act(async () => { await postOnce(`${path}/${item.id}/reverse`, {}); })}>{text.reverse}</button>}
+          {['succeeded', 'reversal_failed', 'reversal_conflict'].includes(item.status) && <button className="button button-outline" disabled={busy || !canApprove || !!state.paused} onClick={() => act(async () => { await postOnce(`${path}/${item.id}/reverse`, {}); })}>{text.reverse}</button>}
         </div>
       </article>)}</div>
     </section>}

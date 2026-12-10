@@ -19,8 +19,6 @@ from test_gate_identity import make_client, register_owner  # noqa: E402
 from test_gate_review_fixes import enrol  # noqa: E402
 
 ORIGINAL = "<p>Original store description written by the merchant.</p>"
-# Generated per run: a fixture credential, never a real one.
-FIXTURE_ACCESS = "fixture-" + uuid4().hex
 
 
 class FakeStore:
@@ -38,6 +36,10 @@ class FakeStore:
         self.unauthorised_reads_after_write = 0  # read-back refused (expired or revoked credential)
         self.refuse_from_write = 0  # refusals apply only once this many writes have landed
         self.with_variant = False
+        self.unauthorised_next_reads = 0  # reads refused regardless of writes (revoked credential)
+        self.missing = False  # the product no longer exists in the store
+        self.valid: set[str] = set()  # issued, unrevoked fixture credentials (generated per grant)
+        self.grants = 0
 
     def product(self) -> dict[str, Any]:
         return {
@@ -72,21 +74,35 @@ class FakeStore:
             expect(
                 payload["grant_type"] == "client_credentials", "publisher uses the client-credentials grant"
             )
+            issued = "fixture-" + uuid4().hex
+            self.valid.add(issued)
+            self.grants += 1
             body = {
-                "access_token": FIXTURE_ACCESS,
+                "access_token": issued,
                 "scope": "read_products,write_products",
                 "expires_in": 86399,
             }
             return httpx.Response(200, json=body)
-        expect(request.headers["X-Shopify-Access-Token"] == FIXTURE_ACCESS, "publisher token is sent")
+        presented = request.headers.get("X-Shopify-Access-Token", "")
+        if presented not in self.valid:
+            return httpx.Response(401, json={"errors": "Invalid API key or access token"})
         query = payload["query"]
         if "VeriCommerceProducts" in query:
             products = {"nodes": [self.product()], "pageInfo": {"hasNextPage": False}}
             return httpx.Response(200, json={"data": {"products": products}}, headers=version)
         if "VeriCommerceProductValue" in query:
-            if self.unauthorised_reads_after_write and 0 < self.refuse_from_write <= len(self.writes):
-                self.unauthorised_reads_after_write -= 1
+            refused_after_write = self.unauthorised_reads_after_write and 0 < self.refuse_from_write <= len(
+                self.writes
+            )
+            if refused_after_write or self.unauthorised_next_reads:
+                if refused_after_write:
+                    self.unauthorised_reads_after_write -= 1
+                else:
+                    self.unauthorised_next_reads -= 1
+                self.valid.discard(presented)  # revoked: the same credential is refused from now on
                 return httpx.Response(401, json={"errors": "Invalid API key or access token"})
+            if self.missing:
+                return httpx.Response(200, json={"data": {"product": None}}, headers=version)
             product = {"id": "gid://shopify/Product/777", "descriptionHtml": self.value, "updatedAt": "x"}
             return httpx.Response(200, json={"data": {"product": product}}, headers=version)
         expect(
@@ -550,3 +566,165 @@ def test_cancel_is_refused_once_sending_started(setup: Any) -> None:
     )
     with transaction(settings, tenant) as db:
         db.execute("UPDATE publications SET status='queued' WHERE id=%s", (identity,))
+
+
+def test_a_second_reversal_that_sends_nothing_returns_to_its_earlier_state(setup: Any) -> None:
+    from vericommerce_core.database import transaction
+
+    client, settings, store, tenant = setup
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+    drain(settings)
+    expect(publication(client, identity)["status"] == "succeeded", "published")
+    # The first restore landed but its outcome was lost.
+    store.value = ORIGINAL
+    with transaction(settings, tenant) as db:
+        db.execute("UPDATE publications SET status='reversal_failed' WHERE id=%s", (identity,))
+    for earlier in ("reversal_failed", "reversal_conflict"):
+        with transaction(settings, tenant) as db:
+            db.execute("UPDATE publications SET status=%s WHERE id=%s", (earlier, identity))
+        expect(client.post(f"/api/publishing/{identity}/reverse", json={}).status_code == 200, "requeued")
+        with transaction(settings) as db:
+            db.execute("UPDATE ops_flags SET enabled=true WHERE name='publishing_paused'")
+        try:
+            drain(settings)
+        finally:
+            with transaction(settings) as db:
+                db.execute("UPDATE ops_flags SET enabled=false WHERE name='publishing_paused'")
+        record = publication(client, identity)
+        expect(record["status"] == earlier and "nothing was sent" in record["error"], str(record))
+    with transaction(settings, tenant) as db:
+        db.execute("UPDATE publications SET status='reversal_failed' WHERE id=%s", (identity,))
+    writes = len(store.writes)
+    client.post(f"/api/publishing/{identity}/reverse", json={})
+    drain(settings)
+    record = publication(client, identity)
+    expect(
+        record["status"] == "reversed" and len(store.writes) == writes, "the earlier restore is recognised"
+    )
+
+
+def test_abandoned_jobs_settle_by_whether_a_write_was_attempted(setup: Any) -> None:
+    from vericommerce_core.database import transaction
+    from vericommerce_core.publishing import settle_abandoned
+
+    client, settings, _, tenant = setup
+    cases = [
+        ("sending", False, None, "failed"),
+        ("sending", True, None, "unknown"),
+        ("reverse_queued", False, "reversal_failed", "reversal_failed"),
+        ("reversing", False, "reversal_conflict", "reversal_conflict"),
+        ("reversing", True, "succeeded", "reversal_failed"),
+    ]
+    for working, attempted, earlier, expected in cases:
+        preview = previewed(client, approved_draft(client, settings))
+        identity = preview["publication"]["id"]
+        client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+        with transaction(settings, tenant) as db:
+            job = db.execute("SELECT job_id FROM publications WHERE id=%s", (identity,)).fetchone()["job_id"]
+            db.execute("UPDATE jobs SET status='failed' WHERE tenant_id=%s AND id=%s", (tenant, job))
+            db.execute(
+                "UPDATE publications SET status=%s,write_attempted=%s,reverse_from=%s WHERE id=%s",
+                (working, attempted, earlier, identity),
+            )
+            settle_abandoned(db, tenant, settings)
+        record = publication(client, identity)
+        expect(record["status"] == expected, f"{working}/{attempted}/{earlier}: {record}")
+        with transaction(settings, tenant) as db:
+            db.execute("UPDATE publications SET status='cancelled' WHERE id=%s", (identity,))
+
+
+def test_unchanged_text_cannot_be_confirmed_and_missing_products_are_refused(setup: Any) -> None:
+    from vericommerce_core.database import transaction
+
+    client, settings, store, tenant = setup
+    draft_id = approved_draft(client, settings)
+    first = previewed(client, draft_id)
+    client.post(f"/api/publishing/{first['publication']['id']}/cancel", json={})
+    store.value = first["publication"]["target_value"]
+    second = previewed(client, draft_id)
+    expect(second["unchanged"], "the store already shows the draft")
+    refused = client.post(
+        f"/api/publishing/{second['publication']['id']}/confirm", json={"binding": second["binding"]}
+    )
+    expect(refused.status_code == 409 and "nothing to publish" in refused.text, refused.text)
+    store.value = ORIGINAL
+    store.missing = True
+    gone = client.post("/api/publishing/previews", json={"draft_id": draft_id})
+    expect(gone.status_code == 409, gone.text)
+    store.missing = False
+    with transaction(settings, tenant) as db:
+        db.execute("DELETE FROM shopify_records WHERE tenant_id=%s", (tenant,))
+    unimported = client.post("/api/publishing/previews", json={"draft_id": draft_id})
+    expect(unimported.status_code == 409 and "not imported" in unimported.text, unimported.text)
+    expect(store.writes == [], "nothing was written")
+
+
+def test_a_revoked_token_is_replaced_and_the_job_retried(setup: Any) -> None:
+    client, settings, store, _ = setup
+    preview = previewed(client, approved_draft(client, settings))
+    grants = store.grants
+    store.unauthorised_next_reads = 1  # the cached credential is revoked before the worker's first read
+    client.post(
+        f"/api/publishing/{preview['publication']['id']}/confirm", json={"binding": preview["binding"]}
+    )
+    drain(settings)
+    record = publication(client, preview["publication"]["id"])
+    expect(record["status"] == "succeeded" and len(store.writes) == 1, str(record))
+    expect(store.grants == grants + 1, "a fresh credential was requested after the refusal")
+
+
+def test_confirm_and_reverse_need_a_recent_second_factor(setup: Any) -> None:
+    from vericommerce_core.database import transaction
+
+    client, settings, store, _ = setup
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    with transaction(settings) as db:
+        db.execute("UPDATE account_sessions SET mfa_verified_at=now()-interval '2 hours'")
+    stale = client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+    expect(stale.status_code == 403 and stale.headers.get("X-MFA-Required") == "verify", stale.text)
+    with transaction(settings) as db:
+        db.execute("UPDATE account_sessions SET mfa_verified_at=now()")
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+    drain(settings)
+    with transaction(settings) as db:
+        db.execute("UPDATE account_sessions SET mfa_verified_at=now()-interval '2 hours'")
+    stale = client.post(f"/api/publishing/{identity}/reverse", json={})
+    expect(stale.status_code == 403 and stale.headers.get("X-MFA-Required") == "verify", stale.text)
+    with transaction(settings) as db:
+        db.execute("UPDATE account_sessions SET mfa_verified_at=now()")
+    expect(len(store.writes) == 1, "only the confirmed publish was written")
+
+
+def test_outcomes_are_fenced_on_the_job_claim_and_the_lease_covers_a_store_call(setup: Any) -> None:
+    from pydantic import ValidationError
+    from vericommerce_core.database import transaction
+    from vericommerce_core.publishing import finish
+    from vericommerce_core.settings import Settings
+
+    client, settings, _, tenant = setup
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+    with transaction(settings, tenant) as db:
+        job = dict(
+            db.execute(
+                "SELECT j.* FROM jobs j JOIN publications p ON p.job_id=j.id WHERE p.id=%s", (identity,)
+            ).fetchone()
+        )
+        db.execute(
+            "UPDATE jobs SET status='running',attempts=2 WHERE tenant_id=%s AND id=%s", (tenant, job["id"])
+        )
+        db.execute("UPDATE publications SET status='sending' WHERE id=%s", (identity,))
+    stale = finish(settings, tenant, job, 1, "sending", "succeeded", "<p>x</p>", None)
+    expect(stale["status"] == "fenced", "an outdated attempt cannot record an outcome")
+    expect(publication(client, identity)["status"] == "sending", "the row is unchanged")
+    with transaction(settings, tenant) as db:
+        db.execute("UPDATE jobs SET status='failed' WHERE tenant_id=%s AND id=%s", (tenant, job["id"]))
+        db.execute("UPDATE publications SET status='cancelled' WHERE id=%s", (identity,))
+    values = settings.model_dump()
+    values.update(worker_lease_seconds=30, shopify_operation_timeout_seconds=30)
+    with pytest.raises(ValidationError):
+        Settings(**values)
