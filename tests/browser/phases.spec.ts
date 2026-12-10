@@ -303,3 +303,26 @@ test('contract a late OAuth response cannot redirect after leaving its workspace
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Real evidence.');
   expect(externalRequests).toBe(0);
 });
+
+test('a write retried after a lost response reuses its idempotency key', async ({ page }) => {
+  await mock(page);
+  const keys: string[] = [];
+  await page.route('**/api/evaluations', async (route) => {
+    if (route.request().method() !== 'POST') { await route.fallback(); return; }
+    keys.push(route.request().headers()['idempotency-key'] ?? '');
+    if (keys.length === 1) { await route.abort('connectionfailed'); return; }
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: '{}' });
+  });
+  await open(page, 'lab');
+  const run = page.getByRole('button', { name: 'Run measured checks' });
+  await run.click();
+  await expect(page.getByText('The evidence service is unavailable.').first()).toBeVisible();
+  await run.click();
+  await expect.poll(() => keys.length).toBe(2);
+  await expect(run).toBeEnabled();
+  await run.click();
+  await expect.poll(() => keys.length).toBe(3);
+  expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
+});

@@ -80,6 +80,29 @@ export function post<T>(path: string, data: unknown): Promise<T> {
   return request(path, { method: 'POST', body: JSON.stringify(data) });
 }
 
+// Keys of writes whose outcome is unknown (timeout or lost connection), by request.
+const unsettledKeys = new Map<string, string>();
+
+/** POST with an Idempotency-Key. Resubmitting the same request after an unknown outcome reuses
+ * its key, so the server replays the first result instead of performing the write twice. */
+export async function postOnce<T>(path: string, data: unknown): Promise<T> {
+  const body = JSON.stringify(data);
+  const identity = `${getWorkspaceScope() ?? ''}\n${path}\n${body}`;
+  const key = unsettledKeys.get(identity) ?? crypto.randomUUID();
+  unsettledKeys.set(identity, key);
+  try {
+    const result = await request<T>(path, { method: 'POST', body, headers: { 'Idempotency-Key': key } });
+    unsettledKeys.delete(identity);
+    return result;
+  } catch (error) {
+    // A server response settles the outcome. A timeout, lost connection or stopped request
+    // does not, so the key is kept for an identical resubmission.
+    const unknownOutcome = (error instanceof CoreError && error.status === 0) || error instanceof CoreRequestStopped;
+    if (!unknownOutcome) unsettledKeys.delete(identity);
+    throw error;
+  }
+}
+
 export async function waitForJob(id: string, onProgress: (job: Job) => void): Promise<Job> {
   const deadline = Date.now() + appConfig.core.jobTimeoutSeconds * 1000;
   while (Date.now() < deadline) {
