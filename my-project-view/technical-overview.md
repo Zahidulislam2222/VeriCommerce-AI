@@ -1,11 +1,11 @@
 # VeriCommerce AI
 
-Engineering release record · 15 October 2026
+Engineering release record · 18 October 2026
 Author: Zahidul Islam
 
 ## Latest verified release
 
-The frontend and evidence backend are deployed together as version 0.2.0. The application and public engineering documentation are published under the MIT license in Zahidul Islam’s GitHub repository.
+Version 0.2.0, release 20261018-public-refresh-02, is live from source 26b955. Newer source a82ab55 is published on the release branch; default main remains 1497c06. At the owner’s request, release 03 was stopped before promotion. This overview separates the live application from reviewed source-only changes. Author code and documentation use the MIT license.
 
 Website: https://vericommerce.zahidul-islam.com/
 Evidence workspace: https://vericommerce.zahidul-islam.com/engine
@@ -13,17 +13,17 @@ Repository: https://github.com/Zahidulislam2222/VeriCommerce-AI
 
 ## Observed engineering evidence
 
-- Application/CI source: commit 4d206d4c6de8d6fd3d9c0a53b8c90ffd071cb44e.
-- Hosted quality and security workflows passed. Quality executed 49 PostgreSQL/CPU/infrastructure checks, 11 frontend checks and 44 browser journeys, with no skipped cases.
-- Independent source, infrastructure, documentation and recovery reviews: ACCEPT. Types, lint, build, secret scanning and applicable static-security checks passed.
-- Production dependency advisory checks reported zero known vulnerabilities across the frontend production dependencies and all 41 pinned Python runtime packages on the verification date.
-- Immutable deployment: 20261015-release-01; 84 local/archive/live artifact hashes matched, with four healthy constrained services and verified HTTPS.
-- Populated database restoration, actual application rollback and forward recovery passed. The existing approved draft retained its exact content hash. All 16 observed gateway files remained unchanged.
-- Final public desktop/mobile browser run: 44 passed, zero skipped, flaky or failed cases.
+- Live application source: 26b955. Published newer source: a82ab555a6540963c50037acfdf16a8832eb4846, attributed to Zahidul Islam.
+- Hosted quality/security passed on a82ab55: 155 PostgreSQL/CPU/infrastructure checks, 17 Node checks and 102 desktop/mobile browser cases, with zero skips or retries. These runner-local checks do not establish release 03 deployment.
+- Source, candidate-image and documentation reviews accepted their recorded scopes. A source-only assistant evaluation passed 38/40 generated tasks and 29/29 critical invariant checks; two broad-query relevance misses remain.
+- Live native installation matched all 45 locked Python packages with cryptography 50.0.2. Package-only advisory success does not establish a clean container; remaining OS and installer findings are described in section 9.
+- Live release 02: 228 matching local/archive/live artifacts, eight HTTPS routes and four healthy constrained services; the safe-stop recheck passed without restarting them.
+- Live release 02 snapshots reproduced 27 SQL table counts/JSON payloads including migration metadata, with restricted-role/RLS probes. Earlier encrypted recovery and switchback exercises remain dated evidence; no release 03 restoration or promotion occurred.
+- Live release 02 public browser run: 46 passed, zero skips, flakes, failures or retries. Original three approved drafts, volumes, private runtime files and neighboring gateway files were unchanged at the stop; final release 03 public QA was not run.
 
 ## Current scope and next gates
 
-Current capabilities include JSON catalog ingestion, immutable source revisions, keyword/local CPU hybrid retrieval, cited quotations, durable draft jobs, explicit approval, provenance and JSON export. Access remains a temporary cookie-bound workspace. Accounts, Shopify publishing, document/image ingestion, model training and actual three-cloud deployments remain separately gated roadmap work.
+Live capabilities include persistent account workspaces and four roles, bounded JSON/CSV/PDF/static-image ingestion, current-source retrieval/context inspection, cited quotations, temporal review, durable jobs, explicit approval and provenance export. Shopify integration is read-products-only. Publishing and model training remain future work. New question-history/cancellation assistance is reviewed source, not the live interface.
 
 The 1M+ active-user architecture and 99% rolling-30-day availability objective are future targets. They are supported by a staged capacity model, operational definitions and validation gates; they are not current load or uptime measurements. The following technical overview preserves the project’s architecture, public legal/security information, operational limits and ten-phase roadmap.
 
@@ -40,11 +40,11 @@ VeriCommerce AI turns product information into a system of traceable evidence. I
 
 Commerce information changes across product variants, manuals, policies and catalog updates. A fluent description can still contain the wrong specification. A citation can point to an old revision. A draft can become outdated after someone reviews it. VeriCommerce AI addresses these problems by making source identity, version and approval state part of the application rather than treating them as optional additions to generated text.
 
-The current system ingests structured JSON catalogs, stores immutable source revisions, searches current passages, returns quotations with citations, creates evidence-based draft jobs, checks approval against current sources and exports approved content as JSON. It also exposes provenance relationships, audit metadata and actual measured regression checks.
+The live system ingests structured catalogs and bounded documents/images, stores immutable source revisions, inspects keyword/dense/hybrid/rerank context, returns cited quotations, creates evidence-based draft jobs, checks current-source approval and exports approved content. Accounts, role permissions, temporal relationships and read-only Shopify synchronization extend the same evidence boundary.
 
 The interface combines an editorial public website with a server-backed evidence workspace and a separate browser-storage workspace. Product imagery and starting catalog records are generated test material. They do not represent real customer deployments, orders, endorsements or independently verified product properties.
 
-Access currently uses temporary cookie-bound workspaces with a configured 12-hour lifetime. Account login, account recovery, team roles, Shopify authorization, document/image uploads and model training are not integrated capabilities. Export useful work before expiry and keep personal, regulated or confidential records out of the service.
+Temporary cookie-bound workspaces have a configured 12-hour lifetime. Persistent accounts use separate expiring sessions and owner/editor/reviewer/viewer memberships; workspace data survives logout. Shopify authorization and bounded document/image uploads are integrated. Password recovery, administrator MFA, external publishing and training remain absent. Use permitted non-sensitive catalog data only.
 
 The long-term engineering direction is a reusable evidence platform with commerce as its first application. Retrieval, model engineering and guarded publishing should earn their place through measured outcomes. The roadmap does not require every AI framework in every request. It requires reproducible datasets, trustworthy boundaries, comparisons against baselines and release evidence that a reviewer can assess.
 
@@ -78,9 +78,9 @@ The implemented application uses React, TypeScript and Vite for the interface; F
 
 The browser requests the API through the same public origin. The web container serves static assets and forwards the API prefix. PostgreSQL is not published as a public database endpoint. API and worker use restricted runtime credentials; migrations use a separate administrator credential path. Secrets are mounted outside images and release archives.
 
-Each browser receives an opaque HttpOnly, Secure, SameSite cookie selecting its temporary workspace. The server stores the token hash. This is a scoped access mechanism, not a durable merchant identity system. Clearing the cookie can lose access without immediately deleting stored server records. The worker removes expired workspaces and dependent live records.
+Temporary browser access uses an opaque HttpOnly, Secure, SameSite cookie; only its hash is stored. Separate account sessions and persistent memberships select durable workspaces. Expected-workspace headers fence stale tabs, and protected writes recheck permission under a tenant lock. Clearing a cookie can lose temporary access without immediately erasing server records; account data survives logout.
 
-Every tenant transaction sets its local context. Forced PostgreSQL row-level security adds a database boundary alongside application filters. The runtime role is checked to ensure it is neither a superuser nor a role that bypasses RLS. Entity lookups remain tenant-scoped, so a valid identifier from another workspace does not become an authorization shortcut.
+Every tenant transaction sets a local context. Nineteen tenant tables enforce forced RLS; seven service-global tables use API authorization. The runtime role owns no public relations and cannot bypass RLS or assume an elevated role. PostgreSQL 17 uses read-committed transactions and a 10-second application statement timeout, with one connection per transaction. Internal DB TLS, connection-pool/load behavior and whole-transaction deadlines remain operating gaps.
 
 Input limits, allowed origins, rate bounds and workspace quotas constrain admission and storage. These quotas are configuration values, not evidence of throughput or simultaneous-user capacity. Raising them requires load and abuse review.
 
@@ -107,7 +107,7 @@ Answers are source quotations with revision and page citations. They abstain whe
 
 The current release does not train models. It does not claim supervised fine-tuning, DPO, GRPO, distillation or improved recommendation quality. Those experiments remain in the separate model-engineering roadmap.
 
-The future retrieval plan compares keyword, dense, hybrid and reranked methods on the same frozen questions. Context construction will select evidence by relevance, authority, freshness, permissions and a bounded budget. Durable preferences, task state and generated summaries must remain separate from verified product evidence.
+The current context API compares keyword, dense, hybrid and deterministic reranking against the same frozen questions. Authorized product/SKU/color/category and current-source filters apply before model work; traces record authority, budgets, exclusions and snapshot/version keys. Durable preferences, task state and generated summaries remain separate from product evidence. No general hybrid or graph-retrieval improvement is established.
 
 Training will target extraction, output structure, tool behavior and appropriate abstention rather than memorizing changing price or inventory. It requires permitted data, product-family/source splits, synthetic-label disclosure, duplicate/leakage checks, base-versus-adapted results and documented regressions. A model that fails to improve can remain unpromoted; an honest negative result is useful engineering evidence.
 
@@ -128,20 +128,20 @@ The three product studies were generated with the built-in image tool. Rendered 
 
 WCAG 2.2 AA is an engineering target, not an independent conformance certificate. Automated axe and keyboard checks are useful evidence, but manual screen-reader, zoom, reflow, high-contrast, touch and cognitive reviews remain necessary. Generated descriptions require human judgment.
 
-Future multimodal work separates visible observations, verified attributes and the published description appropriate to a particular purpose. Informative image alternatives convey essential meaning; decorative images use empty alternatives; functional images describe the action. Extensive technical information belongs in visible content, not every alt attribute.
+Current image-purpose review separates visible observations, verified attributes and the description appropriate to its use. Informative alternatives convey essential meaning; decorative images use empty alternatives; functional images describe the action. Account review records do not establish independent human validation. Scanned or empty documents and images require OCR or reviewer observation rather than invented technical facts.
 
-The current service does not ingest PDFs/images or perform OCR/vision understanding. Those features require bounded parsing, resource/time limits, rights checks and truthful error states. They must not appear as working controls before their API and review behavior exist.
+The service ingests PDFs and static PNG/JPEG/WebP through disposable resource-bounded parser processes and bounded JSON transport. Active/encrypted PDFs, animated images, MIME mismatches and oversized inputs are rejected. Text pages become attributed passages; no OCR/vision model runs in this path. Automated checks do not establish complete WCAG 2.2 AA conformance.
 
 References: https://www.w3.org/TR/WCAG22/ and https://www.w3.org/WAI/tutorials/images/
 
 
 ## 6. Commerce integration and guarded publishing
 
-The current evidence workflow is useful before a storefront connector exists. It provides an explicit boundary for the next commercial steps: who may connect a store, which data may be read, how updates are ordered, what a human approves, and what happens when a remote write has an uncertain outcome.
+The live Shopify connector provides a read-only commercial boundary: only authorized workspace owners connect a permitted store; only read_products is requested. The application imports catalog evidence and supports review/export. It has no checkout, orders/refunds, inventory reservation or product-write transport. External publishing requires a separate authorized workflow.
 
-The planned Shopify connection begins read-only. OAuth state/callback validation, least-privilege scopes, encrypted token storage, disconnect/uninstall handling and verified HMAC webhook receipts precede synchronization. Duplicate and out-of-order events require persisted receipt/order logic, not an assumption that webhooks arrive once.
+The implemented OAuth flow binds expiring one-use state to browser/account/workspace/shop, verifies callback HMAC and encrypts tenant/shop-bound tokens. Bounded pagination, refresh and a pinned API version govern reads. HMAC webhooks commit durable receipts and effects before acknowledgment, with duplicate/order fences. Local disconnect clears credentials without claiming remote revocation.
 
-A sync must preserve variant distinctions, authoritative units and source versions. Source deletion should propagate through passages, indexes, graph edges, caches and dependent drafts. Omitted import rows are not deletion in the current JSON API; the future deletion contract must be explicit.
+Actual permitted-store synchronization imported 23 parents and 38 variants, supported by 23 sources and 206 passages. Exact SKU/color constraints and a cited answer passed. Two separately approved Admin title changes/restoration produced real signed updates, invalidated a stale draft and reconciled to the original catalog. The connector itself made no product-write calls. Omission remains distinct from deletion; retirement tombstones current evidence and dependent approvals.
 
 Product content work includes FAQs, descriptions, purpose-aware alt review and deterministic structured data. Price, availability and shipping must come from current authoritative inputs. A language model should not invent JSON-LD values or review aggregates. Any structured product data must remain consistent with visible content.
 
@@ -151,7 +151,7 @@ A crash after a remote mutation is a difficult case. The system must reconcile t
 
 Reversal must respect field ownership. Store before/after values and reverse only if the current value still matches the operation's output. A merchant's later edit should trigger reconciliation rather than being overwritten by an automated rollback.
 
-Current access has no merchant accounts, membership roles or connector credentials. Account recovery, owner/editor/reviewer/viewer permissions and real permitted development-store acceptance remain phase gates. The presence of a roadmap or archived implementation work is not evidence those capabilities are live.
+Account memberships, connector credentials and real permitted-store acceptance are implemented. Source-backed FAQ/description drafts, purpose-aware image review and deterministic Product/ProductGroup output retain provenance/currentness checks. Password recovery, human benchmark/accessibility validation, graph-quality improvement and scheduled backup operations remain open gates. Merchant-production onboarding is blocked on the documented security, legal and operating decisions.
 
 AI-search visibility is a quality/crawlability question, not a promise that an assistant will recommend a product. Measure accepted content and search usefulness with qualified experiments; do not claim placement or conversion uplift from generated events.
 
@@ -166,9 +166,9 @@ The later public-page release passed eight acceptance criteria, eight domain che
 
 Browser behavior included citations, unsupported answers, durable approval/export, changed-source invalidation, concurrent approval conflict, expired-cookie recovery, maximum-length imports, dialog focus, navigation, reduced motion and accessibility. A direct unknown route returned a branded HTTP404 with the correct title and zero page errors.
 
-The curated model evaluation contains ten generated questions. Keyword and hybrid runs each passed those cases. This is a regression result, not a broad accuracy estimate, an independently held-out study or a measured hybrid improvement. A filename or polished chart cannot create that missing evidence.
+The original ten generated questions remain a regression set. The newer frozen corpus contains 30 synthetic products, 120 schematic images and 200 questions, including a 64-question test split. Four retrieval methods were measured locally; keyword was selected for that corpus. An independent agent reviewed labels/images under owner delegation; human validation remains pending. These results establish neither merchant accuracy nor a general hybrid improvement.
 
-Future evaluation should separate retrieval relevance, supported-claim rate, contradictions, appropriate abstention, tool correctness and end-to-end task completion. Use deterministic checks where possible and human review where judgment is required. Validate an LLM judge against human labels rather than treating it as automatic ground truth.
+Evaluation separates retrieval relevance, claim support, contradictions, abstention and task completion. The newer assistant source adds visible guidance, product-scoped follow-ups, at most six volatile question/scope records and Stop/Restart controls, with no old-answer storage or external LLM. Its 40-task independent source evaluation passed 38 relevant tasks and 29 critical checks; two All-products relevance failures remain. These UI changes are not deployed. Human review remains distinct from agent review.
 
 Training comparisons require frozen family/source splits and leakage review. Serving reports require p50/p95 latency, throughput, memory, cold/warm behavior and cost per accepted output. Business reports need actual accepted drafts, manual review effort or appropriately designed search/conversion experiments.
 
@@ -181,7 +181,7 @@ Local source is the authority. Before editing, compare the active release with t
 
 A frontend-only release must not package unverified backend work or restart an unchanged API. Runtime rollback preserves database/model volumes and requires schema compatibility. An old image cannot reverse an incompatible migration.
 
-Observed recovery included a populated dump restored into a separate database with exact table payload hashes and restricted-role/RLS probes: 15 test workspaces, 106 source revisions and seven drafts. Actual runtime rollback/forward recovery restored functionality and preserved an approved draft's exact hash. A later frontend-only release did not repeat that full database rehearsal; its rollback path had separate safety regressions.
+Release 02 pre/post snapshots reproduced 27 public SQL table payloads/counts, including six migration records; isolation probes cover 26 application tables, comprising 19 RLS and seven global tables. The earlier phase3 AES-GCM off-server restore reproduced 249 revisions/15 drafts, and phase5 recovery used 251/16. Current 02 runtime rollback was not exercised. The retained 03 candidate/partial archive is not a verified recovery backup or completed deployment.
 
 Future backup targets are RPO at most 24 hours and RTO at most four hours. Current evidence does not establish an automated cadence or either target. A complete policy needs owned off-server destinations, consistent backups, protected configuration/evidence coverage, verified encryption/key recovery, retention/deletion rules, missed-backup alerts and timed independent restoration.
 
@@ -198,13 +198,13 @@ Reference: https://sre.google/sre-book/service-level-objectives/
 
 ## 9. Security, privacy, legal applicability and rights
 
-The security boundary includes scoped cookie access, forced tenant RLS, restricted credentials, typed input, bounded work, immutable evidence, stale approval rejection and attempt-fenced jobs. Pinned artifacts, nonroot/read-only containers and secret-free release archives support the supply chain. Scanners and tests are evidence, not a guarantee of no vulnerability.
+Controls include account/tenant authorization, forced tenant RLS, restricted credentials, bounded parsing, stale-approval rejection and fenced jobs. Point-in-time live-image scans retain 2 critical/61 high application rows, 4 critical/95 high database rows and one high web row, with vendor/reachability limits and no suppression. The reviewed application candidate has zero critical/44 high rows but was not promoted. These findings and operating gaps remain merchant-production blockers; package-only success is not whole-system assurance.
 
 Report vulnerabilities privately to muhammadzahidulislam2222@gmail.com. Use a safe reproduction and no tokens or another person's records in the first message. No bug-bounty payment, response-time guarantee or independent security certification is offered.
 
-Current workspace data includes product/source text, revisions, drafts, citations, jobs, evaluation results and audit metadata. Search questions are processed for retrieval but not stored as raw query text in application audit records. Hosting logs may contain addresses/request metadata. A hashed rate-limit identifier is not automatically anonymous.
+Current data includes account/session metadata, memberships, product/source revisions, private uploaded originals, encrypted Shopify tokens, drafts, jobs, evaluations and audit metadata. Questions reach the project server for retrieval and are excluded as raw text from application audit records. The source-only assistant keeps at most six questions/scopes in volatile page memory, clears them on identity/view/restart changes and stores no past answers or server transcript. Hosting logs may contain request metadata.
 
-The worker cleans expired live workspace data. Cookie expiry and local-storage clearing do not guarantee immediate erasure from logs/backups. Retention periods and encryption-at-rest coverage are not fully verified. Do not publish a fixed erasure promise without operational evidence.
+The worker expires temporary workspace data; persistent account data survives session expiry/logout. Source deletion clears uploaded original bytes and current eligibility while retaining historical extracted revisions and tombstones. Cookie/local-storage clearing does not erase logs/backups. Retention, restored-data deletion propagation and at-rest encryption coverage need further verification; no fixed complete-erasure promise is offered.
 
 Before merchant personal data is handled, complete a data map, lawful-purpose/role assessment, processor agreements, subprocessors, transfer review, retention schedule, rights/takedown workflow and tested deletion/restoration controls. Future deletion must invalidate descendants and preserve tombstones for recovery. Removing a training row does not erase learned influence; affected adapters may need retraining or disposal.
 
@@ -212,9 +212,9 @@ GDPR applicability depends on establishment, targeting/monitoring and processing
 
 For relevant personal-data incidents, evaluate notification obligations promptly. GDPR supervisory notification generally has a 72-hour awareness-based requirement where applicable, with a risk-based exception and separate affected-person tests. Obtain competent legal support for the actual facts.
 
-Future generative chat, recommendations or adapted model distribution require EU AI Act role/risk/transparency assessment against the current rules. No current exemption or risk classification is asserted. Preserve model/data provenance and do not invent technical, medical or business-performance claims.
+Assess the current extractive AI assistant and any future generative chat, recommendations or adapted models against applicable AI transparency, role, risk and data-processing requirements. No EU AI Act exemption or classification is asserted. Keep approved sources and permissions separate from model authority; retain provenance and bounded failure behavior. Do not invent technical, medical or business-performance claims.
 
-The author’s code and associated documentation are released under MIT, copyright 2026 Zahidul Islam. Preserve the MIT notice and disclaimer when reusing them. Independently licensed software, fonts, models and media retain their respective terms. Full third-party notices cover installed production packages; generated media rights must be handled separately from model licenses.
+The author’s code and documentation use MIT, copyright 2026 Zahidul Islam; preserve its notice and disclaimer. Third-party software, fonts, models and media retain their own terms. Package/license metadata and inventories have scoped evidence, not complete legal clearance. Live application and database images retain OS advisories; a reviewed maintained-base/library candidate was not promoted. Its SBOM also has missing license fields; publisher signing and reproducible-build identity remain unverified.
 
 References: https://commission.europa.eu/law/law-topic/data-protection/information-business-and-organisations/application-gdpr_en ; https://www.ftc.gov/business-guidance/privacy-security ; https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai
 
@@ -235,12 +235,12 @@ Separate public edge delivery, stateless interactive API and asynchronous AI/ing
 
 Scale in measured stages: profile the current envelope, separate bottlenecks, add application replicas, evaluate dedicated data/search tiers, then tenant cells and regional cells. A tenant's transactional approval/evidence state needs a clear write authority. Multi-region requires residency, replication-lag/RPO/conflict policies and actual failover tests.
 
-One small server and free cloud allowances cannot provide this target. Estimate compute, memory, database replicas/IOPS, model hardware, egress, storage, backups, observability, CI and support. Proposed Azure/AWS/GCP roles remain independent bounded deployments outside the synchronous critical path; eligibility and associated costs must be verified before execution.
+One small server and free allowances cannot provide this target. Budget compute, database/IOPS, model hardware, egress, storage, backups, telemetry and support. Bounded Azure Free hosting, authenticated AWS validation and GCP retrieval contracts were executed separately; temporary GCP resources were removed. These are outside the main critical path and do not establish large-scale capacity, lasting free eligibility or final billing. New usage needs verified limits/cost authorization.
 
 
 ## 11. Ten phases with parallel work and deployment
 
-Each phase starts frontend, backend, AI/data, infrastructure and QA/security work together against agreed contracts. Every phase retains deployment, acceptance evidence and rollback. A combined release does not erase a missing cloud/store/human-review gate. Current delivered slices do not mark an entire phase complete.
+Each phase coordinates frontend, backend, AI/data, infrastructure and QA/security against agreed contracts. Integrated releases implement phases 1–5 features, including permitted-store and bounded three-cloud checks, without proving five sequential phase deployments. Human validation, graph-versus-hybrid quality and automated backup cadence remain open. The table retains the ten-phase acceptance plan; later publishing/training/operations work is not represented as complete.
 
 | Phase | Parallel engineering focus | Deployment and evidence |
 |---|---|---|
@@ -261,7 +261,7 @@ Cloud trials can expire. Export artifacts and retain local reproducibility rathe
 
 Safety gates remain throughout: source permissions, deletion propagation, token lifecycle, tool authorization, parser/egress constraints, approval expiry and hash binding, queue fencing, model supply-chain integrity, compatible migrations and independent recovery. Advanced research such as voice, graph neural networks, GRPO, distributed training and GPU kernels requires its own baseline and resource justification.
 
-The full repository build plan retains the detailed five-lane work, dependencies, deployment, exit criteria and rollback for all ten phases. The current engineering priority is a verifiable public release before resuming the saved phase expansion.
+The repository build plan retains the five-lane contracts, dependencies, deployment, acceptance and recovery requirements for all ten phases. The owner stopped the release03 deployment and remaining publication/QA work while requesting this document/PDF refresh. Preserve the candidate and notes; any resumption requires fresh drift, recovery, actual-image and live-flow gates before a completion claim.
 
 
 ## 12. Reproducibility, lessons and next decisions
@@ -276,8 +276,8 @@ Several engineering lessons shaped this design. Resource inventory must include 
 
 These lessons belong in repeatable checks. A failure should produce a small regression gate and a documented recovery path rather than only a one-time repair. Public reporting should explain the problem, outcome and evidence without exposing access details or confidential incidents.
 
-The next commercial decisions are durable account lifecycle, permitted store integration, reviewed ingestion and truthful retrieval comparison. The next model decisions require a frozen dataset, actual training and held-out results. The next operations decisions require measured telemetry, owned backup schedules and timed restoration. The million-user and 99% targets become claims only after their validation.
+The next commercial decisions concern account recovery/MFA, merchant legal/vendor eligibility, retention/rights and meaningful task quality. Model work still needs permitted frozen data, actual training and held-out results. Operations need owned telemetry/alerts, automated encrypted off-server backup policy and timed restoration. The 1M+ simultaneously active-user and 99% SLO targets remain unmeasured future objectives.
 
-Current limitations should remain visible as the project develops: temporary access, no external-store writes, no general entailment guarantee, no broad quality study, no large-scale capacity result and no measured rolling availability. Accurate boundaries make the engineering easier to assess and the next work easier to prioritize.
+Current limits remain visible: temporary access plus persistent accounts without recovery, read-only storefront integration, no full entailment or broad quality guarantee, no measured large-scale capacity/rolling availability and unfinished merchant-production operating gates. Source-only improvements, reviewed candidates and stopped deployments are distinct from the live release. Accurate boundaries keep the next decisions reviewable.
 
 The project is authored by Zahidul Islam. Product, security, privacy, accessibility and rights questions can be sent to muhammadzahidulislam2222@gmail.com. Contributions follow the repository's rights policy, security reporting and code of conduct. The result should be judged by source, reproducibility and measured behavior, with future ambition stated as future work.

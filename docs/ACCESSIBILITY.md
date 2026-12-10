@@ -15,6 +15,8 @@ The interface targets WCAG 2.2 AA as an engineering objective. Automated and key
 
 Public-page checks scan every named route for serious/critical axe findings. Core and expanded account/import/context/review/connection workflows retain desktop/mobile checks, including delayed responses and role-dependent actions. Keyboard journeys include navigation, dialog entry/escape/return and approval conflict. These checks passed in the verified release; see [release evidence](RELEASE-VERIFICATION.md).
 
+The candidate Ask update adds 22 mocked desktop/mobile contract cases for bounded question history, visible scope, late cancellation, identity recovery, guidance during failure and keyboard focus. Selected assistant failure-state axe/layout checks passed. Independent agent-held-out evaluation also exercised selected mobile, keyboard and Stop waiting/late-response controls; its accepted relevance and critical-invariant results are scoped in [release evidence](RELEASE-VERIFICATION.md). These are candidate local checks, separate from final public execution and from independent human screen-reader, zoom/reflow or complete WCAG 2.2 AA acceptance.
+
 ## Images and content
 
 Alt text depends on purpose. Informative images convey essential visible information; decorative images use empty alternatives; functional images describe the action. Long technical details belong in visible content. An image cannot establish wavelength, certification, medical suitability or other hidden product properties. [W3C image guidance](https://www.w3.org/WAI/tutorials/images/).

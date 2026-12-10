@@ -1,6 +1,6 @@
 # Evidence API
 
-API version **0.2.0**. The current release is `20261018-phase5-02`, following quota release `20261018-phase3-01`, the integrated expansion `20261018-phase1-01` and the verified 2026-10-15 evidence release. Its 228 artifact hashes, eight HTTPS checks and four healthy services passed verification. The preceding expansion passed 46 live browser checks; current development-store API flows were checked separately. These integrated releases carry phases 1–5 features; they are not five separately demonstrated phase deployments. The current deployment passed populated pre/post-migration restoration across 26 tables. An earlier authenticated encrypted recovery belongs to the dated `phase3-01` snapshot. Actual current-release rollback/forward preserved three approved drafts and persistent volumes, followed by 228-artifact parity and eight HTTPS checks. Separate Azure, AWS and GCP smoke contracts are documented with their limited scope in [release evidence](RELEASE-VERIFICATION.md).
+API version **0.2.0**. Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. The dependency/security refresh does not change these route contracts. Release-specific deployment, recovery, live browser and hosted evidence are recorded in [release verification](RELEASE-VERIFICATION.md); earlier phase5 and permitted-store checks retain their dated scope.
 
 All routes use same-origin `/api`; the machine-readable schema is `/api/openapi.json`. Interactive Swagger assets are disabled to retain the self-hosted CSP. The application supports temporary isolated browser workspaces and persistent membership-based account workspaces.
 
@@ -163,3 +163,9 @@ Errors use `{"detail":...}`; FastAPI validation details may be structured. Handl
 `GET /api/healthz` reports process liveness; `GET /api/version` reports configured API metadata. `GET /api/readyz` checks database, restricted runtime role/RLS and truthful retrieval status. Keyword fallback can be ready. Readiness alone does not prove all browser journeys work.
 
 Local module: `vericommerce_core.main:app`; commands/configuration are in [setup](SETUP.md) and [configuration](CONFIGURATION.md). The OpenAPI schema and behavioral tests are authoritative if a prose example becomes stale.
+
+## Candidate Ask client lifecycle
+
+The Ask enhancement retains the existing `POST /api/answers` body/response and authorization contract. Follow-ups issue a fresh request with a visibly selected, currently authorized single citation product; no previous answer is supplied as authority. At most six question/scope entries live only in page memory, with no old answer/citation history. Each query still reaches this server.
+
+Stop waiting cancels the client wait for this read-only endpoint and fences its associated snapshot refresh. It does not promise server computation stopped, undo a mutation or cancel a durable job. A current identity/workspace mismatch or observed access loss clears private UI before ordinary recovery. There is no new chat, administrator tool or autonomous-write endpoint. Local candidate tests passed; final deployment and hosted evidence are recorded separately in [release verification](RELEASE-VERIFICATION.md).

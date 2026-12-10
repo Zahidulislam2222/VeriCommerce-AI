@@ -2,6 +2,15 @@
 
 Record each defect found after a completion claim. Never remove historical rows.
 
+Engineering-baseline audit, 2026-12-10:
+
+| Date | What escaped | Gate that should have caught it | Gate added or improved? |
+|---|---|---|---|
+| 2026-12-10 | Dependency-advisory results from 2026-10-18 were treated as current through a seven-week pause. New advisories for runtime parsing libraries were published in between, and the default branch still carries the older cryptography pin. | A scheduled advisory recheck with delivered alerts, and an advisory audit at every stage start and before every deployment. | Added as roadmap gate G4 and to the stage start checklist. Not yet executed. |
+| 2026-12-10 | The local commit hook still referenced the folder used before the 2026-10-18 relocation; the relocation check compared file hashes but did not execute the tools. | A post-relocation tool-execution check with a seeded fixture. | Added as roadmap gate G5. Not yet executed. |
+| 2026-12-10 | The plan for phases 6–10 had no assistant workstream, no inventory of owner-only actions, no task tracker and no operational baseline required before the first store write. | A plan review whenever the engineering baseline changes. | Plan amended 2026-12-10: resumption gate, sixth lane, start/finish checklist, owner-action inventory. |
+| 2026-12-10 | The architecture record lacked a deployment diagram, trust-boundary and data-ownership tables, a timeout/retry budget and decision records with review triggers. | Architecture checklist at phase start. | Sections added 2026-12-10; design debts listed for the gate. |
+
 Public release refresh, 2026-10-18:
 
 | Date | What escaped | Gate that should have caught it | Gate added or improved? |

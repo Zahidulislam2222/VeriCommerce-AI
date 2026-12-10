@@ -20,6 +20,7 @@ VeriCommerce AI is developed and operated by **Zahidul Islam**. These documents 
 | [Scalability and cost](SCALABILITY-AND-COST.md) | Future 1M+ simultaneously active-user workload, staged validation and cost arithmetic |
 | [Ten-phase roadmap](BUILD-PLAN.md) | Parallel lanes, deployment and acceptance per phase |
 | [Release evidence](RELEASE-VERIFICATION.md) | Observed results and their scope |
+| [Release readiness](RELEASE-READINESS.md) | Explicit verification states, operating owners and merchant-production blockers |
 | [Public website](PUBLIC-WEBSITE.md) | Page inventory and maintained content |
 | [Frontend design](FRONTEND-DESIGN.md) | Visual system, media provenance and motion |
 

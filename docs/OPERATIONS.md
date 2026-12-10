@@ -4,14 +4,18 @@ This document separates existing recovery evidence from proposed operating targe
 
 ## Observed operational evidence
 
-Current release `20261018-phase5-02` passed 228 artifact hashes, eight HTTPS routes
+Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
+
+The release 02 running API/worker image matched all 45 runtime pins, including cryptography 50.0.2/OpenSSL 4.0.3; native fake 46→50 Fernet/AES-GCM compatibility and tamper/wrong-key checks passed. Five served assets matched local bytes. Pre/post 409,783-byte populated snapshots restored exact counts and JSON payload hashes across 27 public SQL tables, including six schema-migration records. Restricted-runtime/RLS probes cover 26 application tables and 36 cross-tenant denials. The pre-browser snapshot contains 36 workspaces, 251 source revisions and 16 drafts. All three original approved-draft UUID payloads, database/model volumes, three protected runtime files and 17 observed gateway files remained unchanged. This is not comprehensive DDL metadata equality. All 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. Actual release 02 runtime rollback/forward remains unperformed. The isolated patched source passed 143 checks and fake bidirectional cryptographic compatibility/tamper checks; those are not a substitute for runtime recovery.
+
+The dated phase5 release `20261018-phase5-02` passed 228 artifact hashes, eight HTTPS routes
 and four healthy constrained services after recovery. Its application code and frontend assets match
 the preceding expansion, which passed 46 live desktop/mobile checks; current
 Shopify import, cited answer and draft approval/export were exercised separately.
 Account workspaces persist beyond session expiry; the worker expires temporary
 workspaces only. See [release evidence](RELEASE-VERIFICATION.md).
 
-Current release pre/post-migration restoration matched all 26 table payloads and
+Its phase5 pre/post-migration restoration matched all 26 table payloads and
 counts: 36 workspaces, 251 source revisions and 16 drafts, with restricted-role,
 absent-context and 36 cross-tenant denial checks.
 
@@ -23,7 +27,7 @@ denial checks passed; the primary database stayed unchanged. Original, encrypted
 and decrypted archives were retained with the key recorded separately in private
 recovery storage. This establishes the tested snapshot, not a backup schedule.
 
-Actual rollback to the preceding configuration release and forward recovery both
+The phase5 release's actual rollback to the preceding configuration release and forward recovery both
 served readiness 200. All three persistent approved drafts retained their exact
 combined payload hash, database mount identities stayed unchanged and final228
 artifact parity passed. Both releases use identical application code: this
@@ -38,6 +42,16 @@ Earlier recovery history follows; these snapshot rehearsals do not prove continu
 The evidence-core release was restored into a separate database with exact table payload hashes and restricted-role/tenant-isolation probes: 15 test workspaces, 106 source revisions and 7 drafts. Those counts are test records, not customers. Actual application rollback served the previous frontend and disabled the API; forward recovery restored it and preserved a previously approved draft's exact content hash.
 
 The subsequent public-page release preserved the existing API/worker/database identities and backend image. Its new frontend rollback path passed 15 safety regressions, but no additional actual database restoration or runtime rollback was performed for that frontend-only change. A successful rehearsal proves recoverability for the tested state; it does not establish scheduled recovery-point or recovery-time performance.
+
+### Security scope of retained recovery images
+
+The retained phase5 emergency runtime contains `cryptography==46.0.6`, with the known advisories recorded in [release evidence](RELEASE-VERIFICATION.md). Retaining that image preserves a historical recovery artifact; it does not make the prior runtime security-patched. No actual release 02 runtime rollback/forward has been performed. Database restoration, native 50.0.2 verification and fake bidirectional ciphertext checks have separate scopes and do not establish a newly exercised live switchback. Prefer fix-forward or a reviewed patched recovery image. Emergency use of the affected prior runtime requires Zahidul's explicit risk decision, isolation of its exposure and immediate patching.
+
+### Public-refresh candidate safety abort
+
+The first public-refresh candidate was not promoted: a gateway drift safety check stopped the operation before database cutover. The original application services were restarted and reverified, and three previously approved drafts remained intact. Outage duration was not measured. This failed attempt is separate from the final release 02 verification and is not recorded as a deployed release.
+
+[Release readiness](RELEASE-READINESS.md) assigns explicit evidence states and merchant-production blockers, including recovery objectives and response ownership.
 
 ## Proposed 99% availability SLO
 
@@ -79,7 +93,7 @@ These are proposed alert starting points, to be calibrated with a minimum useful
 
 ## Proposed backup and restoration policy
 
-Future targets are **RPO≤24 hours** and **RTO≤4 hours**. RPO is maximum acceptable data loss relative to the incident; RTO runs from incident declaration through validated service recovery. Neither target is established by these point-in-time restore rehearsals.
+Earlier roadmap planning used **RPO≤24 hours** and **RTO≤4 hours** as examples. These are not approved recovery objectives for valuable merchant data. RPO is maximum acceptable data loss relative to the incident; RTO runs from incident declaration through validated service recovery. Before onboarding, Zahidul and the data owner must agree acceptable objectives from the data value, failure risk and operating cost, then measure them in representative isolated recovery exercises. Point-in-time restoration checks do not establish either objective.
 
 Before valuable durable data is accepted, assign an operator and confirm the backup destination is available. Schedule consistent PostgreSQL dumps, model/release manifests and required protected configuration; separately handle future evidence objects. Encrypt off-server copies with independently recoverable keys, define retention/deletion/legal-hold rules, restrict access and alert on missed/unrestorable copies. These are required additions, not verified present controls.
 
@@ -101,10 +115,18 @@ The initial operator is Zahidul Islam; report through the [security policy](../S
 
 Declare and timestamp the incident, freeze risky changes, scope impact, preserve sanitized evidence, and contain the narrow affected service. For corrupted or stale data, block new approvals before attempting recovery. Revoke/rotate affected credentials through the protected operator path; a deployment rollback is not credential rotation. Do not restart shared services or delete unrelated containers.
 
-Use a compatible immutable release rollback for application regressions; use independent restore only when data recovery is required. Validate health, readiness, tenant isolation, citations, approval version fences, persistent draft content, public TLS and artifact parity before closing. Record impact, timeline, root cause, fix, evidence and a prevention gate. For personal-data incidents, assess jurisdiction-specific notification duties with appropriate legal support.
+Prefer fix-forward or a compatible reviewed patched recovery image for application regressions; use independent restore when data recovery is required. The retained affected phase5 image requires the explicit emergency risk decision described above before any use. Validate health, readiness, tenant isolation, citations, approval version fences, persistent draft content, public TLS and artifact parity before closing. Record impact, timeline, root cause, fix, evidence and a prevention gate. For personal-data incidents, assess jurisdiction-specific notification duties with appropriate legal support.
 
 ## Monitoring and routine maintenance
 
 Required future telemetry: route success/latency, readiness, queue age/attempts/fencing conflicts, worker heartbeat, expiry cleanup, database connections/locks/disk, model/fallback status, backup freshness/restore success and artifact drift. Never label raw query text, source text, credentials or cookie tokens as metrics. Bound log/trace retention and cardinality.
 
 Review security updates and pinned revisions, rotate credentials, verify disk headroom, rehearse recovery after schema/role changes, and check exports before workspace expiry. Load and failure tests belong on isolated owned environments; public or shared-host stress testing needs separately verified headroom and authorization.
+
+## Assistant and database operating boundaries
+
+For an incorrect or unsupported quotation, inspect its source revision, use content review for consistency and correct/retire evidence through authorized forms. Restart clears local question context; it does not erase source revisions, server records or backups. Stop waiting releases the client read wait only. If identity or workspace changes, private context must clear before recovery; never replay an ambiguous mutation as a search retry. Ordinary navigation, public workflow documentation and operator contact remain fallback paths. No guaranteed live staff response or separate administrator assistant is offered.
+
+The candidate's local lifecycle checks cover cancellation, late responses, scope/user change and outage recovery. Independent frozen review accepted 38/40 relevant outcomes and 29/29 critical invariants, retaining two All products relevance misses. Healthy per-run local p95 values were 887.1 ms over 13 samples and 543.6 ms over eight; these are not public latency or capacity evidence. Final release flows and monitoring of completion/error/latency/usage/privacy remain distinct evidence. A dedicated assistant disable control and validated continuous assistant metrics/incident delivery are not established. Zahidul owns source correction, incident triage, patch/release review and any justified disable/fix-forward decision.
+
+Observed database metadata shows a restricted nonowner runtime, read committed isolation, a statement deadline and no connection pool. Database TLS and lock/idle/whole-transaction deadline coverage are unresolved merchant-data decisions. Before valuable data, Zahidul must validate transport, shared connection/lock pressure, representative query/index plans, storage/vacuum behavior, timeout/uncertain-commit recovery and encrypted scheduled recovery against approved RPO/RTO. Selected payload restores do not establish DDL/roles/grants/extensions/configuration/key or PITR equivalence; engine upgrades need their own tested migration and recovery plan.

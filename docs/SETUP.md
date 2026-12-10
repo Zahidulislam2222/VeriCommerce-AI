@@ -29,6 +29,7 @@ For local HTTP only, set `VC_COOKIE_SECURE=false` in protected settings. Keep it
 From `backend/`, create/activate a virtual environment, then:
 
 ```sh
+python -m pip install --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r build-requirements.lock
 python -m pip install --require-hashes -r requirements.lock
 python -m vericommerce_core.migrate
 python -m uvicorn vericommerce_core.main:app --host 127.0.0.1 --port 8081 --no-access-log
@@ -83,7 +84,7 @@ python -m pytest
 python -m bandit -r vericommerce_core
 ```
 
-Backend integration tests require protected `VC_TEST_ADMIN_DATABASE_URL` and `VC_TEST_DATABASE_URL` values pointing to a dedicated database with the `_test` suffix. The fixture drops/recreates its public schema; never use a valuable database. The CPU integration case also requires an explicitly prewarmed `VC_TEST_EMBEDDING_CACHE_DIR`. Install `.github/ci-requirements.txt` for the safe JUnit helper when running `tests/infra/` too. Inspect the tests first. Missing database, model, Chrome or security tools are missing gates, not passes. Follow [deployment](DEPLOYMENT-CI.md) for security scans and independent review.
+Backend integration tests require protected `VC_TEST_ADMIN_DATABASE_URL` and `VC_TEST_DATABASE_URL` values pointing to a dedicated database with the `_test` suffix. The fixture drops/recreates its public schema; never use a valuable database. The CPU integration case also requires an explicitly prewarmed `VC_TEST_EMBEDDING_CACHE_DIR`. Install `.github/ci-requirements.txt` for the safe JUnit helper and pinned advisory auditor when running `tests/infra/` too. Inspect the tests first. Missing database, model, Chrome or security tools are missing gates, not passes. Follow [deployment](DEPLOYMENT-CI.md) for security scans and independent review.
 
 ### Full repository test suite
 
@@ -104,3 +105,13 @@ python -m pytest -q tests/backend tests/infra
 ```
 
 These exports override the copied relative data paths for that shell. A protected test settings file can instead contain the same eight absolute paths. Keep the database URLs and model-cache location private and point them to the dedicated test environment. The shorter backend-directory commands above cover that component, not all infrastructure tests. Install the reviewed production hash lock and development tools together; a passing suite in a different installed dependency environment is not package-identical release evidence.
+
+### Runtime advisory gate
+
+After installing the CI-only tools, audit the complete production hash lock before accepting a release:
+
+```sh
+python -m pip_audit -r backend/build-requirements.lock -r backend/requirements.lock --require-hashes --disable-pip --strict --progress-spinner off
+```
+
+This queries the current advisory service without changing package versions. Known findings, missing/unauditable dependencies or service errors prevent a clean gate. Do not add automatic fixes, ignored advisories or shell continuation to publish a passing result. Repeat after dependency changes and before release; a previous clean result does not rule out newly published advisories.

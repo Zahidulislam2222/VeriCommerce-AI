@@ -21,6 +21,7 @@ python -m infra.cloud.cli validate /path/to/synthetic.zip
 python -m infra.cloud.cli benchmark /path/to/query.json
 python -m infra.cloud.cli package-lambda /path/to/new-validator.zip
 python -m infra.cloud.cli package-static /path/to/new-static-directory
+python -m infra.cloud.cli package-container /path/to/new-container-context
 python -m infra.cloud.cli encrypt /path/to/database.sql.gz /path/to/new.vcbackup --key-file /private/key.bin
 python -m infra.cloud.cli decrypt /path/to/new.vcbackup /path/to/new-restored.sql.gz --key-file /private/key.bin
 python -m infra.cloud.cli retention-plan /path/to/backups
@@ -96,13 +97,33 @@ name must be resolved to its actual ID. These defaults authorize no provisioning
   bundle cannot remove unrelated policies. Image access credentials never enter
   the service's synthetic request/response contract.
 
-Build the GCP candidate from the repository root with `infra/cloud/Dockerfile`
-and an explicitly reviewed digest-pinned `PYTHON_IMAGE` build argument. Its tiny
-hashed runtime includes only Uvicorn/Click/h11; no model, database driver,
-merchant credentials or backup key enters the image. The configured Cloud Run
-command selects the ASGI module and container port; access logs are disabled.
-Use that image's verified digest as the infrastructure input. Actual container
-build, registry publication and Cloud Run rollout are separate gates.
+Create a new allowlisted build context from the repository root, then build only
+that staged directory. Never use the whole checkout as a Docker build context:
+it can contain ignored credentials, settings and operator state. Set the build-only
+`PYTHON_IMAGE` value to the reviewed digest from central typed deployment
+configuration; there is no implicit base-image default.
+
+```sh
+python -m infra.cloud.cli package-container ./new-container-context
+docker build --file ./new-container-context/infra/cloud/Dockerfile --build-arg "PYTHON_IMAGE=${PYTHON_IMAGE:?Set the reviewed base digest first}" ./new-container-context
+```
+
+The package helper copies only its explicit public allowlist, including the
+cloud runtime lock, `backend/os-requirements.lock`, shared `backend/build_os.py`
+and sole installer `backend/build-requirements.lock`. It refuses an existing or
+symlinked destination. Both candidate recipes apply only the locked already-installed
+system package through signed APT metadata/exact bytes, then use the same
+hash-locked installer. Runtime consistency is checked before uninstalling pip
+and removing only standard-library `ensurepip`; actual final-image inspection
+must verify their absence.
+
+The cloud runtime remains Uvicorn/Click/h11; no model, database driver,
+merchant credentials or backup key enters it. The configured Cloud Run command
+selects the ASGI module and container port; access logs are disabled. Current
+candidate source/packaging checks do not establish a new provider deployment.
+Actual image build, vulnerability/compatibility checks, registry publication and
+Cloud Run rollout are separate gates; final candidate native proof is pending.
+Use only an independently verified image digest as the infrastructure input.
 
 Lambda requires exactly `manifest.json` and `draft.json`; packages are never
 extracted. The manifest declares `schema_version`, `classification` and
