@@ -92,3 +92,25 @@ def test_readiness_is_degraded_but_serving_when_the_configured_model_is_absent(
         normal = client.get("/api/readyz").json()
     expect(normal["status"] == "ready", "no dense model configured is not degraded")
     expect(normal["assistant"] == "enabled", "assistant state reported")
+
+
+def test_backup_record_requires_the_token_and_feeds_backup_age(settings: Any) -> None:
+    digest = SecretStr(hashlib.sha256(TOKEN.encode()).hexdigest())
+    body = {"archive_sha256": "ab" * 32, "archive_bytes": 4096, "kind": "daily"}
+    with app_client(settings, ops_token_sha256=digest) as client:
+        client.headers["Origin"] = "https://testserver"
+        denied = client.post("/api/ops/backups", json=body)
+        invalid = client.post(
+            "/api/ops/backups",
+            json={**body, "archive_sha256": "not-a-digest"},
+            headers={"Authorization": "Bearer " + TOKEN},
+        )
+        extra = client.post(
+            "/api/ops/backups", json={**body, "path": "/x"}, headers={"Authorization": "Bearer " + TOKEN}
+        )
+        recorded = client.post("/api/ops/backups", json=body, headers={"Authorization": "Bearer " + TOKEN})
+        status = client.get("/api/ops/status", headers={"Authorization": "Bearer " + TOKEN}).json()
+    expect(denied.status_code == 401, "recording needs the operations token")
+    expect(invalid.status_code == 422 and extra.status_code == 422, "only a digest, size and kind accepted")
+    expect(recorded.status_code == 201, "verified archive recorded")
+    expect(status["backup_age_seconds"] < 60, "fresh record resets backup age")

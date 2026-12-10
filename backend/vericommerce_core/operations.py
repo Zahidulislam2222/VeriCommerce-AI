@@ -10,14 +10,25 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from .database import TENANT_TABLES, check_runtime_role, transaction
 from .retrieval import RetrievalEngine
 from .settings import Settings
+
+
+class BackupRecord(BaseModel):
+    """A verified off-server archive: digest and size only, never content or location."""
+
+    model_config = ConfigDict(extra="forbid")
+    archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    archive_bytes: int = Field(gt=0, le=1 << 40)
+    kind: Literal["daily", "weekly", "manual"]
 
 
 def readiness(config: Settings, engine: RetrievalEngine) -> dict[str, Any]:
@@ -57,6 +68,18 @@ def authorized(request: Request, config: Settings) -> None:
 
 
 def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
+    @app.post("/api/ops/backups", status_code=201, include_in_schema=False)
+    def record_backup(body: BackupRecord, request: Request) -> dict[str, Any]:
+        authorized(request, config)
+        identity = str(uuid.uuid4())
+        with transaction(config) as db:
+            db.execute(
+                "INSERT INTO ops_backups(id,completed_at,archive_sha256,archive_bytes,kind) "
+                "VALUES(%s,now(),%s,%s,%s)",
+                (identity, body.archive_sha256, body.archive_bytes, body.kind),
+            )
+        return {"recorded": True, "id": identity}
+
     @app.get("/api/ops/status", include_in_schema=False)
     def status(request: Request) -> dict[str, Any]:
         authorized(request, config)
