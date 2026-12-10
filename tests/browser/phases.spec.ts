@@ -326,3 +326,58 @@ test('a write retried after a lost response reuses its idempotency key', async (
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
 });
+
+test('a write retried after a gateway timeout reuses its idempotency key', async ({ page }) => {
+  await mock(page);
+  const keys: string[] = [];
+  await page.route('**/api/evaluations', async (route) => {
+    if (route.request().method() !== 'POST') { await route.fallback(); return; }
+    keys.push(route.request().headers()['idempotency-key'] ?? '');
+    const status = keys.length === 1 ? 504 : 200;
+    await route.fulfill({ status, contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: status === 200 ? '{}' : '{"detail":"Gateway timeout"}' });
+  });
+  await open(page, 'lab');
+  const run = page.getByRole('button', { name: 'Run measured checks' });
+  await run.click();
+  await expect.poll(() => keys.length).toBe(1);
+  await expect(run).toBeEnabled();
+  await run.click();
+  await expect.poll(() => keys.length).toBe(2);
+  expect(keys[1]).toBe(keys[0]);
+});
+
+test('contract recovery codes stay on screen after activation until the user saves them', async ({ page }) => {
+  const calls = await mock(page);
+  const codes = Array.from({ length: 10 }, (_, index) => `abcd${index}-efgh${index}`.replace(/[01]/g, '2'));
+  await page.route('**/api/auth/mfa/enroll', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/test' }) }));
+  await page.route('**/api/auth/mfa/activate', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...account(), recovery_codes: codes }) }));
+  await open(page, 'account');
+  const security = page.locator('section', { has: page.getByRole('heading', { name: 'Sign-in security' }) });
+  // The card also holds the delete-account password field; the enrolment field comes first.
+  await security.getByLabel('Current password').first().fill('not-a-real-password');
+  await security.getByRole('button', { name: 'Turn on two-step verification' }).click();
+  await security.getByLabel('6-digit code').fill('123456');
+  await security.getByRole('button', { name: 'Turn on', exact: true }).click();
+  const list = page.getByRole('list', { name: 'Recovery codes' });
+  await expect(list.getByRole('listitem')).toHaveCount(10);
+  await expect(list).toContainText(codes[9]);
+  const before = calls.filter((call) => call.path === '/auth/me').length;
+  await page.getByRole('button', { name: 'I have saved them' }).click();
+  await expect(list).toHaveCount(0);
+  await expect.poll(() => calls.filter((call) => call.path === '/auth/me').length).toBeGreaterThan(before);
+});
+
+test('contract cancelling an invitation carries the selected workspace scope', async ({ page }) => {
+  await mock(page);
+  const scopes: string[] = [];
+  const listing = { members: [{ account_id: 'account-a', email: 'owner@example.test', role: 'owner' }], invitations: [{ email: 'invitee@example.test', role: 'viewer', created_at: '2026-12-10T00:00:00Z' }] };
+  await page.route('**/api/auth/members', (route) => route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify(listing) }));
+  await page.route('**/api/auth/invitations', (route) => { scopes.push(route.request().headers()['x-workspace-id'] || ''); return route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify({ ...listing, invitations: [] }) }); });
+  await open(page, 'account');
+  const members = page.locator('section', { has: page.getByRole('heading', { name: 'Workspace members' }) });
+  await members.getByRole('button', { name: 'Refresh records' }).click();
+  await expect(members.getByText('invitee@example.test')).toBeVisible();
+  await members.getByRole('button', { name: 'Cancel invitation' }).click();
+  await expect(members.getByText('invitee@example.test')).toHaveCount(0);
+  expect(scopes).toEqual(['tenant-a']);
+});

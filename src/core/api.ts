@@ -28,9 +28,12 @@ export function statusMessage(response: Pick<Response, 'status' | 'headers'>, de
   return detail ?? coreContent.errors.request;
 }
 
+// Account routes that act on the selected workspace carry its expected scope.
+const workspaceScopedAuth = new Set(['/members', '/invitations']);
+
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const unscoped = path === appConfig.core.paths.session || path === appConfig.core.phasePaths.capabilities ||
-    (path.startsWith(`${appConfig.core.phasePaths.auth}/`) && path !== `${appConfig.core.phasePaths.auth}/members`);
+    (path.startsWith(`${appConfig.core.phasePaths.auth}/`) && !workspaceScopedAuth.has(path.slice(appConfig.core.phasePaths.auth.length)));
   const expectedScope = unscoped ? undefined : workspaceScope;
   const controller = new AbortController();
   const callerSignal = options.signal;
@@ -80,27 +83,22 @@ export function post<T>(path: string, data: unknown): Promise<T> {
   return request(path, { method: 'POST', body: JSON.stringify(data) });
 }
 
-// Keys of writes whose outcome is unknown (timeout or lost connection), by request.
+// Keys of writes that have not yet succeeded, by workspace, path and body.
 const unsettledKeys = new Map<string, string>();
 
-/** POST with an Idempotency-Key. Resubmitting the same request after an unknown outcome reuses
- * its key, so the server replays the first result instead of performing the write twice. */
+/** POST with an Idempotency-Key. Resubmitting the same request after a failure reuses its key,
+ * so the server replays a committed result instead of performing the write twice. */
 export async function postOnce<T>(path: string, data: unknown): Promise<T> {
   const body = JSON.stringify(data);
   const identity = `${getWorkspaceScope() ?? ''}\n${path}\n${body}`;
   const key = unsettledKeys.get(identity) ?? crypto.randomUUID();
   unsettledKeys.set(identity, key);
-  try {
-    const result = await request<T>(path, { method: 'POST', body, headers: { 'Idempotency-Key': key } });
-    unsettledKeys.delete(identity);
-    return result;
-  } catch (error) {
-    // A server response settles the outcome. A timeout, lost connection or stopped request
-    // does not, so the key is kept for an identical resubmission.
-    const unknownOutcome = (error instanceof CoreError && error.status === 0) || error instanceof CoreRequestStopped;
-    if (!unknownOutcome) unsettledKeys.delete(identity);
-    throw error;
-  }
+  // The key is released only after success. Any failure, including a gateway 502/503/504 that
+  // may hide a committed write, keeps it: the server stores a key only with a committed result,
+  // so an identical retry either replays that result or performs the write once.
+  const result = await request<T>(path, { method: 'POST', body, headers: { 'Idempotency-Key': key } });
+  unsettledKeys.delete(identity);
+  return result;
 }
 
 export async function waitForJob(id: string, onProgress: (job: Job) => void): Promise<Job> {

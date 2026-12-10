@@ -3,7 +3,7 @@ import { appConfig } from '../config';
 import copy from '../data/phase-workspace.json';
 import { AccountSecurity, PendingSecondFactor } from './AccountSecurity';
 import { post, postOnce, request } from './api';
-import type { AccountState, StoreStatus, TeamMember, TenantRole } from './phase-types';
+import type { AccountState, MemberInvitation, StoreStatus, TeamMember, TenantRole } from './phase-types';
 
 type Run = (action: () => Promise<void>) => void;
 export function AccountPanel({ account, workspaceAvailable = true, busy, run, onIdentityChange }: { account: AccountState; workspaceAvailable?: boolean; busy: boolean; run: Run; onIdentityChange: (action: () => Promise<unknown>) => Promise<void> }) {
@@ -17,11 +17,13 @@ export function AccountPanel({ account, workspaceAvailable = true, busy, run, on
   const [resetToken, setResetToken] = useState(link?.[1] === 'reset' ? link[2] : '');
   const [notice, setNotice] = useState('');
   const [members, setMembers] = useState<TeamMember[] | null>(null);
+  const [invitations, setInvitations] = useState<MemberInvitation[]>([]);
   const [memberEmail, setMemberEmail] = useState('');
   const [role, setRole] = useState<TenantRole>('viewer');
   const [memberRoles, setMemberRoles] = useState<Record<string, TenantRole>>({});
   const auth = appConfig.core.phasePaths.auth;
-  const loadMembers = async () => setMembers((await request<{ members: TeamMember[] }>(`${auth}/members`)).members);
+  const showMembers = (data: { members: TeamMember[]; invitations?: MemberInvitation[] }) => { setMembers(data.members); setInvitations(data.invitations ?? []); };
+  const loadMembers = async () => showMembers(await request<{ members: TeamMember[]; invitations?: MemberInvitation[] }>(`${auth}/members`));
   const canManage = account.capabilities.includes('manage_members');
   useEffect(() => {
     if (!link) return;
@@ -65,7 +67,8 @@ export function AccountPanel({ account, workspaceAvailable = true, busy, run, on
     {account.authenticated && <section className="phase-card"><h2>{copy.account.members}</h2>{canManage ? <>
       <button className="button button-outline" disabled={busy} onClick={() => run(loadMembers)}>{copy.common.refresh}</button>
       {members?.map((member) => <form key={member.account_id} className="phase-member" onSubmit={(event) => { event.preventDefault(); run(async () => { await changeMember(member, memberRoles[member.account_id] || member.role); }); }}><span>{member.email}</span><label>{copy.account.role}<select value={memberRoles[member.account_id] || member.role} onChange={(event) => setMemberRoles({ ...memberRoles, [member.account_id]: event.target.value as TenantRole })}>{copy.account.roles.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button className="button button-outline" disabled={busy}>{copy.common.save}</button><button type="button" className="text-link" disabled={busy} onClick={() => run(async () => { await changeMember(member, null); })}>{copy.account.removeMember}</button></form>)}
-      <form onSubmit={(event) => { event.preventDefault(); run(async () => { await post(`${auth}/members`, { email: memberEmail, role }); setMemberEmail(''); await loadMembers(); }); }}><p>{copy.account.memberHint}</p><label>{copy.account.email}<input type="email" required value={memberEmail} onChange={(event) => setMemberEmail(event.target.value)} /></label><label>{copy.account.role}<select value={role} onChange={(event) => setRole(event.target.value as TenantRole)}>{copy.account.roles.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button className="button" disabled={busy}>{copy.account.addMember}</button></form>
+      {invitations.length > 0 && <><h3>{copy.account.invitationsTitle}</h3><ul className="phase-records">{invitations.map((item) => <li key={item.email}>{item.email} · {copy.account.roles.find((r) => r.id === item.role)?.label ?? item.role} <button type="button" className="text-link" disabled={busy} onClick={() => run(async () => { showMembers(await request<{ members: TeamMember[]; invitations: MemberInvitation[] }>(`${auth}/invitations`, { method: 'DELETE', body: JSON.stringify({ email: item.email }) })); })}>{copy.account.cancelInvitation}</button></li>)}</ul></>}
+      <form onSubmit={(event) => { event.preventDefault(); run(async () => { showMembers(await post<{ members: TeamMember[]; invitations: MemberInvitation[] }>(`${auth}/members`, { email: memberEmail, role })); setMemberEmail(''); setNotice(copy.account.invited); }); }}><p>{copy.account.memberHint}</p><label>{copy.account.email}<input type="email" required value={memberEmail} onChange={(event) => setMemberEmail(event.target.value)} /></label><label>{copy.account.role}<select value={role} onChange={(event) => setRole(event.target.value as TenantRole)}>{copy.account.roles.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button className="button" disabled={busy}>{copy.account.addMember}</button></form>
     </> : <p>{copy.common.permission}</p>}</section>}
   </div>;
 }
