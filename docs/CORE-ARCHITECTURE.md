@@ -53,7 +53,7 @@ Description/FAQ drafts quote source evidence. Product/ProductGroup JSON-LD is ge
 
 ## Retrieval and answer behavior
 
-PostgreSQL text search establishes candidate subject relevance. Quantized ONNX embeddings add local ranking through reciprocal rank fusion. Dense similarity alone cannot authorize a factual answer; lexical subject matching remains required. This protects against unrelated semantic neighbors but can reduce purely semantic recall.
+PostgreSQL text search establishes candidate subject relevance. Quantized ONNX embeddings add local ranking through reciprocal rank fusion. Dense similarity alone cannot authorize a factual answer; lexical subject matching remains required. This protects against unrelated semantic neighbors but can reduce purely semantic recall. Since 2026-12-10 a passage must also cover at least half of the question's content terms (weak words such as "documented" excluded unless they are the whole question), or share a term **and** reach a query–passage similarity of 0.62. The threshold was measured on 18 development questions written against the demo data (`tests/backend/data/abstention-dev.json`): supported questions' best passages scored 0.568–0.831 and unsupported 0.495–0.607, so the margin is narrow and two cases stay recorded misses. Treat it as a measured setting to re-check on larger, real catalogs, not a guarantee. Review trigger: any held-out or production abstention error.
 
 Answers are retrieved quotations with explicit citations. Absence of relevant evidence produces abstention. A quotation can still answer only part of a question: provenance is not complete entailment verification. Drafts use evidence-only templates; no open-ended paid language-model completion runs here.
 

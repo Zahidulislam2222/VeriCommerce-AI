@@ -42,10 +42,11 @@ const { products } = await response.json();
 | `POST /api/auth/logout` | `{}`; revokes the current account session |
 | `POST /api/auth/mfa/enroll` · `/activate` | `{password}` then `{code}`; activation returns ten single-use recovery codes once and leaves other sessions needing the new factor |
 | `POST /api/auth/mfa/verify` · `/disable` | `{code}`: a six-digit authenticator code or a recovery code `xxxxx-xxxxx`; disabling clears verification on every session |
+| `POST /api/auth/mfa/recovery-codes` | `{code}` (current authenticator or unused recovery code); replaces every recovery code and returns the new ten once |
 | `POST /api/auth/tenants` | `{name}`; creates and selects a workspace |
 | `POST /api/auth/tenant/select` | `{tenant_id}`; requires current membership |
 | `GET /api/auth/members` | Owner-only `{members,invitations}` |
-| `POST /api/auth/members` | Owner invites `{email,role}`; the same response whether or not the address has an account; rate-limited per owner per hour; the invitation becomes a membership when that address signs in or confirms its email; no email is sent |
+| `POST /api/auth/members` | Owner invites `{email,role}`; the same response whether or not the address has an account; rate-limited per owner per hour; `409` when email delivery is off but confirmation is required (no address could ever accept). The invitation becomes a membership when that address, once confirmed, signs in or confirms; no email is sent |
 | `DELETE /api/auth/invitations` | Owner cancels `{email}` |
 | `PATCH /api/auth/members` | Owner changes `{account_id,role}`; `role:null` removes membership |
 | `GET /api/auth/account/export` | The account, its memberships, and every table's rows for each workspace it owns; sealed store tokens are excluded and file contents are listed by size (`content_bytes`) |
@@ -98,7 +99,7 @@ Citation fields: `passage_id,product_id,product_name,source_id,source_name,sourc
 
 Answers return `{answer,abstained,method,citations,retrieval}`. Method is `extractive_source_quotes` or `unsupported_abstention`. Text quotes retrieved passages with source labels; it is not an open-ended language-model completion. No relevant evidence means abstention. A relevant quote may not answer every part of a question.
 
-Retrieval metadata reports method, model/revision and fallback status. Cached CPU embeddings rank lexical candidates; dense similarity alone cannot authorize an answer. Missing optional cache yields explicit lexical fallback. Exact recognized SKU entities restrict eligible products before embedding, including child variants selected through their parent.
+Retrieval metadata reports method, model/revision and fallback status. Cached CPU embeddings rank lexical candidates; dense similarity alone cannot authorize an answer. A passage is eligible only when it shares question terms and either covers at least `VC_LEXICAL_MIN_COVERAGE` of them or reaches `VC_DENSE_SUPPORT_SIMILARITY` with the question; without the model only the coverage test applies. Missing optional cache yields explicit lexical fallback. Exact recognized SKU entities restrict eligible products before embedding, including child variants selected through their parent.
 
 `POST /api/context` accepts `{query,method,product_id?,sku?,color?,category?,budget_chars?}`. Methods are `keyword`, `dense`, `hybrid`, and deterministic `rerank`; unavailable model-dependent methods return `available:false`. Exact constraints apply before model exposure. The response contains ranked results and a context trace: selected/excluded passage IDs, budget/usage, eligible products, authority, snapshot hash, request constraints and cache key. This inspector is distinct from the legacy answer route.
 

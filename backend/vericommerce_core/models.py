@@ -32,6 +32,7 @@ class EvidencePolicy(StrictModel):
     abstention: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
     draft_heading: ShortText
     stop_words: list[ShortText] = Field(max_length=10000)
+    weak_terms: list[ShortText] = Field(default_factory=list, max_length=1000)
     query_expansions: dict[ShortText, list[ShortText]]
 
 

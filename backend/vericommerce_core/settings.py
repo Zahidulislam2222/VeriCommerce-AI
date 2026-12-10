@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     lexical_min_score: float = Field(default=0.01, ge=0, le=1)
     # Share of question terms a passage must match before it can support an answer.
     lexical_min_coverage: float = Field(default=0.5, ge=0, le=1)
+    # A passage sharing fewer question terms still qualifies at this query-passage similarity
+    # (measured on development questions; see docs/CORE-ARCHITECTURE.md).
+    dense_support_similarity: float = Field(default=0.62, ge=-1, le=1)
     rrf_constant: int = Field(default=60, ge=1, le=100)
     dense_min_similarity: float = Field(default=0.35, ge=-1, le=1)
     db_connect_timeout_seconds: int = Field(default=5, ge=1, le=30)
@@ -262,7 +265,12 @@ class Settings(BaseSettings):
         if self.mfa_encryption_key is not None:
             from cryptography.fernet import Fernet
 
-            Fernet(self.mfa_encryption_key.get_secret_value().encode())
+            # A comma-separated list (newest first) during a key rotation; each must be valid.
+            keys = [key.strip() for key in self.mfa_encryption_key.get_secret_value().split(",")]
+            if not keys or any(not key for key in keys):
+                raise ValueError("VC_MFA_ENCRYPTION_KEY must list one or more keys without blanks")
+            for key in keys:
+                Fernet(key.encode())
         digests = [self.ops_token_sha256, self.ops_backup_token_sha256, self.ops_erasure_token_sha256]
         token_digests = [value.get_secret_value() for value in digests if value is not None]
         if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in token_digests):

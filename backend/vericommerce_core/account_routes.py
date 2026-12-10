@@ -376,6 +376,23 @@ def install(app: FastAPI, settings: Settings) -> None:
             )
         return accounts.account_output(request)
 
+    @app.post("/api/auth/mfa/recovery-codes")
+    def mfa_recovery_codes(body: CodeInput, request: Request) -> dict[str, Any]:
+        """Replace all recovery codes after a current code; the new ones are shown once."""
+        identity = accounts.account_identity(request)
+        if identity is None:
+            raise HTTPException(401, "Account required")
+        mfa_attempts(identity["id"])
+        codes = protection.new_recovery_codes()
+        with transaction(settings) as db:
+            if not protection.accept_code(db, identity["id"], body.code, settings, enabled=True):
+                raise HTTPException(400, "That code did not match or was already used")
+            db.execute(
+                "UPDATE account_mfa SET recovery_codes=%s WHERE account_id=%s",
+                ([protection.recovery_digest(code, settings) for code in codes], identity["id"]),
+            )
+        return {"recovery_codes": codes}
+
     @app.post("/api/auth/mfa/disable")
     def mfa_disable(body: CodeInput, request: Request) -> dict[str, Any]:
         identity = accounts.account_identity(request)
@@ -433,6 +450,9 @@ def install(app: FastAPI, settings: Settings) -> None:
     def add_member(body: AddMember, request: Request) -> dict[str, Any]:
         identity = accounts.require_owner(request)
         accounts.require_recent_mfa(identity, settings)
+        if settings.account_email_required and not settings.smtp_enabled:
+            # Only a confirmed address accepts an invitation, and nobody can confirm without email.
+            raise HTTPException(409, "Invitations need email delivery to be configured on this deployment")
         tenant = identity["active_tenant_id"]
         with transaction(settings) as db:
             accounts.lock_owner(db, identity)

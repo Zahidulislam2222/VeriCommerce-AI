@@ -24,7 +24,7 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import quote
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from fastapi import HTTPException
 
 from .database import Connection
@@ -59,10 +59,16 @@ def totp_step(secret: bytes, code: str, settings: Settings, now: float | None = 
     return None
 
 
-def fernet(settings: Settings) -> Fernet:
+def mfa_keys(settings: Settings) -> list[str]:
+    """Configured keys, newest first: `VC_MFA_ENCRYPTION_KEY=new,old` during a rotation."""
     if settings.mfa_encryption_key is None:
         raise HTTPException(503, "Second-factor protection is not configured on this deployment")
-    return Fernet(settings.mfa_encryption_key.get_secret_value().encode())
+    return [key.strip() for key in settings.mfa_encryption_key.get_secret_value().split(",") if key.strip()]
+
+
+def fernet(settings: Settings) -> MultiFernet:
+    """Encrypts with the newest key and decrypts with any listed key."""
+    return MultiFernet([Fernet(key.encode()) for key in mfa_keys(settings)])
 
 
 def new_secret() -> bytes:
@@ -85,13 +91,19 @@ def is_recovery_code(code: str) -> bool:
     return len(code) == 11 and code[5] == "-"
 
 
+def recovery_digests(code: str, settings: Settings) -> list[str]:
+    """HMAC digests under each listed MFA key (newest first); a database copy alone cannot test guesses."""
+    normalized = code.strip().lower().encode()
+    digests = []
+    for secret in mfa_keys(settings):
+        key = hashlib.sha256(b"vericommerce-recovery-codes:" + secret.encode()).digest()
+        digests.append(hmac.new(key, normalized, hashlib.sha256).hexdigest())
+    return digests
+
+
 def recovery_digest(code: str, settings: Settings) -> str:
-    """HMAC keyed by the MFA encryption key, so a database copy alone cannot test guesses."""
-    if settings.mfa_encryption_key is None:
-        raise RuntimeError("VC_MFA_ENCRYPTION_KEY is required for recovery codes")
-    secret = settings.mfa_encryption_key.get_secret_value().encode()
-    key = hashlib.sha256(b"vericommerce-recovery-codes:" + secret)
-    return hmac.new(key.digest(), code.strip().lower().encode(), hashlib.sha256).hexdigest()
+    """The digest stored for a new code: under the newest key."""
+    return recovery_digests(code, settings)[0]
 
 
 def seal(secret: bytes, settings: Settings) -> str:
@@ -125,16 +137,22 @@ def accept_code(db: Connection, account_id: str, code: str, settings: Settings, 
     if is_recovery_code(code):
         if not enabled:
             return False
+        candidates = recovery_digests(code, settings)
         used = db.execute(
-            "UPDATE account_mfa SET recovery_codes=array_remove(recovery_codes,%s) "
-            "WHERE account_id=%s AND %s=ANY(recovery_codes) RETURNING 1",
-            (recovery_digest(code, settings), account_id, recovery_digest(code, settings)),
+            "UPDATE account_mfa SET recovery_codes=ARRAY(SELECT c FROM unnest(recovery_codes) AS c "
+            "WHERE c <> ALL(%s::text[])) WHERE account_id=%s AND recovery_codes && %s::text[] RETURNING 1",
+            (candidates, account_id, candidates),
         ).fetchone()
         return used is not None
     step = totp_step(unseal(row["encrypted_secret"], settings), code, settings)
     if step is None or step <= row["last_step"]:
         return False
-    db.execute("UPDATE account_mfa SET last_step=%s WHERE account_id=%s", (step, account_id))
+    # Re-seal under the newest key, so an old key can be retired once every secret has moved.
+    resealed = fernet(settings).rotate(row["encrypted_secret"].encode()).decode()
+    db.execute(
+        "UPDATE account_mfa SET last_step=%s,encrypted_secret=%s WHERE account_id=%s",
+        (step, resealed, account_id),
+    )
     return True
 
 

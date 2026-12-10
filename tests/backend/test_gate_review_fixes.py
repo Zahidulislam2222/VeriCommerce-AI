@@ -18,7 +18,15 @@ from pydantic import SecretStr
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from checks import expect  # noqa: E402
-from test_gate_identity import PASSWORD, code_for, fresh_password, make_client, register_owner  # noqa: E402
+from test_gate_identity import (  # noqa: E402
+    EMAIL_ON,
+    PASSWORD,
+    code_for,
+    fresh_password,
+    make_client,
+    register_owner,
+    token_from,
+)
 
 
 def enrol(client: TestClient) -> dict[str, Any]:
@@ -252,30 +260,34 @@ def test_store_sync_requires_a_recent_second_factor(settings: Any) -> None:
 
 
 def test_unconfirmed_address_never_accepts_an_invitation(settings: Any) -> None:
+    from vericommerce_core import account_repository as accounts
     from vericommerce_core.database import transaction
 
     with make_client(settings) as squatter:
-        address = register_owner(squatter)  # email-off test registration: address never confirmed
-    strict = {"account_email_required": True, "registration_enabled": False}
-    with make_client(settings, **strict) as owner:
-        owner_email = f"owner-{uuid.uuid4().hex[:8]}@example.test"
-        with make_client(settings) as setup:
-            setup.post("/api/auth/register", json={"email": owner_email, "password": PASSWORD})
-        with transaction(settings) as db:
-            db.execute("UPDATE accounts SET email_verified_at=now() WHERE email=%s", (owner_email,))
-        owner.post("/api/auth/login", json={"email": owner_email, "password": PASSWORD})
+        address = register_owner(squatter)  # email-off test registration: the address is never confirmed
+    with make_client(settings) as owner:
+        register_owner(owner)
         workspace = owner.get("/api/auth/me").json()["active_tenant_id"]
         invited = owner.post("/api/auth/members", json={"email": address, "role": "owner"})
         expect(invited.status_code == 200, invited.text)
-    with make_client(settings, **strict) as squatter:
-        signed_in = squatter.post("/api/auth/login", json={"email": address, "password": PASSWORD})
-        memberships = {item["tenant_id"] for item in signed_in.json()["memberships"]}
-    expect(workspace not in memberships, "an unconfirmed address does not join through an invitation")
+    strict = settings.model_copy(update={**EMAIL_ON, "account_email_required": True})
     with transaction(settings) as db:
+        account = db.execute("SELECT id FROM accounts WHERE email=%s", (address,)).fetchone()
+        assert account is not None
+        accounts.accept_invitations(db, str(account["id"]), strict)
+        joined = db.execute(
+            "SELECT 1 FROM memberships WHERE tenant_id=%s AND account_id=%s", (workspace, account["id"])
+        ).fetchone()
         pending = db.execute(
             "SELECT 1 FROM member_invitations WHERE tenant_id=%s AND email=%s", (workspace, address)
         ).fetchone()
+    expect(joined is None, "an unconfirmed address does not join through an invitation")
     expect(pending is not None, "the invitation stays pending for the real owner of the address")
+    with make_client(
+        settings, **strict.model_dump(include={*EMAIL_ON, "account_email_required"})
+    ) as squatter:
+        refused = squatter.post("/api/auth/login", json={"email": address, "password": PASSWORD})
+    expect(refused.status_code == 403, "with email on, the unconfirmed address cannot sign in at all")
 
 
 def test_recovery_codes_are_stored_as_keyed_digests(settings: Any) -> None:
@@ -294,3 +306,85 @@ def test_recovery_codes_are_stored_as_keyed_digests(settings: Any) -> None:
     expect(len(stored) == 10, "ten digests stored")
     expect(not stored & {hashlib.sha256(code.encode()).hexdigest() for code in codes}, "not a bare SHA-256")
     expect(not stored & set(codes), "codes are never stored in plain text")
+
+
+def test_mfa_key_rotation_keeps_factors_and_codes_working(settings: Any) -> None:
+    from vericommerce_core.database import transaction
+
+    old = Fernet.generate_key().decode()
+    new = Fernet.generate_key().decode()
+    with make_client(settings, mfa_encryption_key=SecretStr(old)) as client:
+        email = register_owner(client)
+        enrolled = enrol(client)
+    rotating = {"mfa_encryption_key": SecretStr(new + "," + old)}
+    with make_client(settings, **rotating) as client:
+        client.post("/api/auth/login", json={"email": email, "password": PASSWORD})
+        by_code = client.post("/api/auth/mfa/verify", json={"code": code_for(enrolled["secret"], 1)})
+        expect(by_code.status_code == 200, f"old-key secret still verifies: {by_code.text}")
+        by_recovery = client.post("/api/auth/mfa/verify", json={"code": enrolled["recovery_codes"][0]})
+        expect(by_recovery.status_code == 200, "old-key recovery code still works")
+        renewed = client.post("/api/auth/mfa/recovery-codes", json={"code": enrolled["recovery_codes"][1]})
+        expect(renewed.status_code == 200 and len(renewed.json()["recovery_codes"]) == 10, renewed.text)
+        stale = client.post("/api/auth/mfa/verify", json={"code": enrolled["recovery_codes"][2]})
+        expect(stale.status_code == 400, "renewing replaces every earlier code")
+    with transaction(settings) as db:
+        # Test-only: reuse the current time step instead of waiting 30 s for a fresh one.
+        db.execute(
+            "UPDATE account_mfa SET last_step=0 WHERE account_id=(SELECT id FROM accounts WHERE email=%s)",
+            (email,),
+        )
+    with make_client(settings, mfa_encryption_key=SecretStr(new)) as client:
+        client.post("/api/auth/login", json={"email": email, "password": PASSWORD})
+        resealed = client.post("/api/auth/mfa/verify", json={"code": code_for(enrolled["secret"])})
+        fresh = client.post("/api/auth/mfa/verify", json={"code": renewed.json()["recovery_codes"][0]})
+    expect(resealed.status_code == 200, "the secret was re-sealed under the new key, so the old key can go")
+    expect(fresh.status_code == 200, "codes issued during the rotation use the new key")
+    with transaction(settings) as db:
+        row = db.execute(
+            "SELECT m.encrypted_secret FROM account_mfa m "
+            "JOIN accounts a ON a.id=m.account_id WHERE a.email=%s",
+            (email,),
+        ).fetchone()
+    expect(
+        row is not None and Fernet(new.encode()).decrypt(row["encrypted_secret"].encode()), "sealed under new"
+    )
+
+
+def test_invitations_are_refused_where_no_address_can_be_confirmed(settings: Any) -> None:
+    strict = {"account_email_required": True, "registration_enabled": False, "smtp_enabled": False}
+    with make_client(settings) as setup:
+        email = register_owner(setup)
+    with make_client(settings, **strict) as owner:
+        owner.post("/api/auth/login", json={"email": email, "password": PASSWORD})
+        refused = owner.post("/api/auth/members", json={"email": "someone@example.test", "role": "viewer"})
+    expect(refused.status_code == 409 and "email delivery" in refused.text, refused.text)
+
+
+def test_confirmed_address_accepts_invitation_with_email_required(
+    settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vericommerce_core import identity
+
+    outbox: list[dict[str, str]] = []
+    monkeypatch.setattr(
+        identity,
+        "send_email",
+        lambda _s, to, template, **v: outbox.append({"to": to, "template": template, **v}) or True,
+    )
+    strict = {**EMAIL_ON, "account_email_required": True}
+    invitee = f"invitee-{uuid.uuid4().hex[:8]}@example.test"
+    with make_client(settings, **strict) as owner:
+        owner_email = f"owner-{uuid.uuid4().hex[:8]}@example.test"
+        owner.post("/api/auth/register", json={"email": owner_email, "password": PASSWORD})
+        owner.post("/api/auth/verify", json={"token": token_from(outbox[-1], "verify")})
+        owner.post("/api/auth/login", json={"email": owner_email, "password": PASSWORD})
+        workspace = owner.get("/api/auth/me").json()["active_tenant_id"]
+        invited = owner.post("/api/auth/members", json={"email": invitee, "role": "editor"})
+        expect(invited.status_code == 200, invited.text)
+    with make_client(settings, **strict) as member:
+        member.post("/api/auth/register", json={"email": invitee, "password": PASSWORD})
+        confirmed = member.post("/api/auth/verify", json={"token": token_from(outbox[-1], "verify")})
+        expect(confirmed.status_code == 200, confirmed.text)
+        signed_in = member.post("/api/auth/login", json={"email": invitee, "password": PASSWORD})
+        roles = {item["tenant_id"]: item["role"] for item in signed_in.json()["memberships"]}
+    expect(roles.get(workspace) == "editor", f"confirmed address joined with the invited role: {roles}")

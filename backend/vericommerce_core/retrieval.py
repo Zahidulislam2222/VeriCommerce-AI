@@ -73,7 +73,11 @@ class RetrievalEngine:
         excluded = set(self.policy["stop_words"])
         for name in product_names:
             excluded.update(re.findall(r"[a-z0-9]+", name.lower()))
-        original = dict.fromkeys(t for t in re.findall(r"[a-z0-9]+", query.lower()) if t not in excluded)
+        words = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if t not in excluded]
+        # Weak terms ("documented", "listed") rarely carry the subject, but when nothing else is
+        # left they are the subject ("What documentation is included?") and must still count.
+        weak = set(self.policy["weak_terms"])
+        original = dict.fromkeys(t for t in words if t not in weak) or dict.fromkeys(words)
         return {token: [token, *self.policy["query_expansions"].get(token, [])] for token in original}
 
     def tokens(self, query: str, product_names: list[str]) -> list[str]:
@@ -106,8 +110,9 @@ class RetrievalEngine:
             for row in ranks
             if row["score"] >= self.settings.lexical_min_score and str(row["id"]) in eligible_passages
         ]
-        # Sharing one generic word is not support: a passage must cover enough of what the
-        # question asks about. A term is covered by the term itself or one of its expansions.
+        # Sharing one generic word is not support. A passage qualifies when it covers enough of
+        # what the question asks about, or (below) when it shares a term and is semantically
+        # close. A term is covered by the term itself or one of its expansions.
         groups = self.terms(request.query, [p["product_name"] for p in passages])
         matched: dict[str, set[str]] = {}
         if candidates:
@@ -120,17 +125,13 @@ class RetrievalEngine:
             for row in rows:
                 matched.setdefault(str(row["id"]), set()).add(row["word"])
         needed = self.settings.lexical_min_coverage * len(groups)
-        lexical = [
-            (identity, score)
-            for identity, score in candidates
-            if sum(1 for group in groups.values() if matched.get(identity, set()) & set(group)) >= needed
-        ]
-        # A dense similarity alone is insufficient evidence of a documented answer.
-        # Only passages with independently matching lexical subject matter are eligible.
-        allowed_ids = {identity for identity, _ in lexical}
-        if not allowed_ids:
+        covered = {
+            identity: sum(1 for group in groups.values() if matched.get(identity, set()) & set(group))
+            for identity, _ in candidates
+        }
+        candidates = [(identity, score) for identity, score in candidates if covered[identity] > 0]
+        if not candidates:
             return {"method": self.status()["method"], "results": [], "retrieval": self.status()}
-        scores = dict(lexical)
         method = self.status()["method"]
         deadline = time.monotonic() + self.settings.embedding_query_timeout_seconds
         query_vector = None
@@ -171,13 +172,30 @@ class RetrievalEngine:
                 self.lock.release()
         if self.model is not None and query_vector is None:
             method = "lexical_deadline_fallback"
+        similarities: dict[str, float] = {}
         if query_vector is not None:
-            dense = []
             for passage in passages:
                 vector = np.array(passage["embedding"], dtype=np.float32)
-                similarity = float(np.dot(query_vector, vector))
-                if similarity >= self.settings.dense_min_similarity:
-                    dense.append((str(passage["passage_id"]), similarity))
+                similarities[str(passage["passage_id"])] = float(np.dot(query_vector, vector))
+        # A dense similarity alone is insufficient evidence of a documented answer: every
+        # eligible passage shares question terms, and either covers enough of them or is also
+        # semantically close (without the model only the coverage test applies).
+        lexical = [
+            (identity, score)
+            for identity, score in candidates
+            if covered[identity] >= needed
+            or similarities.get(identity, -1.0) >= self.settings.dense_support_similarity
+        ]
+        allowed_ids = {identity for identity, _ in lexical}
+        if not allowed_ids:
+            return {"method": method, "results": [], "retrieval": self.status()}
+        scores = dict(lexical)
+        if query_vector is not None:
+            dense = [
+                (identity, similarity)
+                for identity, similarity in similarities.items()
+                if similarity >= self.settings.dense_min_similarity
+            ]
             dense.sort(key=lambda item: (-item[1], item[0]))
             scores = {}
             for ranking in (lexical, dense):

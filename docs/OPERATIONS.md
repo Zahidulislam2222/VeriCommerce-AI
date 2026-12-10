@@ -123,6 +123,16 @@ Required future telemetry: route success/latency, readiness, queue age/attempts/
 
 Review security updates and pinned revisions, rotate credentials, verify disk headroom, rehearse recovery after schema/role changes, and check exports before workspace expiry. Load and failure tests belong on isolated owned environments; public or shared-host stress testing needs separately verified headroom and authorization.
 
+## Second-factor key rotation
+
+`VC_MFA_ENCRYPTION_KEY` seals authenticator secrets and keys the recovery-code digests. To rotate it (for example after suspected exposure):
+
+1. Generate a new Fernet key and set `VC_MFA_ENCRYPTION_KEY=<new>,<old>` (newest first); restart the API. New secrets and codes use the new key; existing ones still verify under the old key.
+2. Each successful authenticator sign-in re-seals that account's secret under the new key. Ask users to choose **New recovery codes** so their codes move to the new key too.
+3. Remove the old key only after re-sealing is complete. An account whose secret is still under the old key afterwards cannot complete two-step sign-in and needs an operator-assisted reset. Count how many remain first (decrypt-test each `account_mfa.encrypted_secret` against the new key alone, offline), and record the decision.
+
+Locally tested on 2026-12-10 (`test_mfa_key_rotation_keeps_factors_and_codes_working`); not yet exercised on a deployed server.
+
 ## Assistant and database operating boundaries
 
 For an incorrect or unsupported quotation, inspect its source revision, use content review for consistency and correct/retire evidence through authorized forms. Restart clears local question context; it does not erase source revisions, server records or backups. Stop waiting releases the client read wait only. If identity or workspace changes, private context must clear before recovery; never replay an ambiguous mutation as a search retry. Ordinary navigation, public workflow documentation and operator contact remain fallback paths. No guaranteed live staff response or separate administrator assistant is offered.

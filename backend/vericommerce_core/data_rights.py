@@ -37,6 +37,15 @@ def export_columns(db: Connection, table: str) -> sql.Composable:
         "WHERE table_schema=current_schema() AND table_name=%s ORDER BY ordinal_position",
         (table,),
     ).fetchall()
+    # pg_attribute lists every column whatever the role's privileges; information_schema only
+    # the visible ones. A difference would silently shorten the export, so refuse instead.
+    total = db.execute(
+        "SELECT count(*) AS n FROM pg_attribute "
+        "WHERE attrelid=to_regclass(%s) AND attnum>0 AND NOT attisdropped",
+        (table,),
+    ).fetchone()
+    if total is None or total["n"] != len(columns):
+        raise RuntimeError(f"Export cannot see every column of {table}")
     hidden = EXPORT_EXCLUDED_COLUMNS.get(table, set())
     selected: list[sql.Composable] = []
     for column in columns:
@@ -48,8 +57,6 @@ def export_columns(db: Connection, table: str) -> sql.Composable:
             selected.append(size.format(sql.Identifier(name), sql.Identifier(name + "_bytes")))
         else:
             selected.append(sql.Identifier(name))
-    if not selected:
-        raise RuntimeError(f"No exportable columns visible for {table}")
     return sql.SQL(",").join(selected)
 
 
