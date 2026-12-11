@@ -22,6 +22,7 @@ async function mock(page: Page, authenticated = true) {
     let data: unknown;
     if (path === '/session') data = { tenant_id: identity.authenticated && 'active_tenant_id' in identity ? identity.active_tenant_id : 'demo' };
     else if (path === '/auth/me') data = identity;
+    else if (path === '/auth/verify') data = { status: 'verified' };
     else if (path === '/auth/tenant/select') { identity = account('tenant-b', ['read']); data = identity; }
     else if (path === '/auth/logout') { identity = { authenticated: false, memberships: [], capabilities: ['read', 'edit', 'approve'] }; data = identity; }
     else if (path === '/capabilities') data = { uploads: { max_bytes: 64, media_types: ['text/csv', 'image/png'], csv_columns: ['product_id', 'passage'] }, retrieval: { methods: ['keyword', 'dense', 'hybrid', 'rerank'], context_max_chars: 4000 }, benchmark: { review_status: 'pending' } };
@@ -592,4 +593,19 @@ test('contract readable text meets the design minimum and draft buttons name the
   }
   await open(page, 'overview');
   for (const product of fixture.products) await expect(page.getByRole('button', { name: `Prepare draft: ${product.name}`, exact: true })).toBeVisible();
+});
+
+
+test('contract email links open the account view and use their token once', async ({ page }) => {
+  // Escaped 2026-12-12: the confirmation link opened the overview, so the token was never sent.
+  const token = 'fake_email_link_token_0123456789';
+  const calls = await mock(page, false);
+  await page.goto(`/engine#verify=${token}`);
+  await expect(page.getByText('Email confirmed. You can sign in now.')).toBeVisible();
+  expect(calls.filter((call) => call.path === '/auth/verify')).toEqual([{ path: '/auth/verify', method: 'POST', body: { token } }]);
+  expect(new URL(page.url()).hash).toBe('');
+  await page.goto('about:blank'); // an email link opens a fresh page, as a real click does
+  await page.goto(`/engine#reset=${token}`);
+  await expect(page.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
 });
