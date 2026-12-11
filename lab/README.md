@@ -27,6 +27,7 @@ export PYTHONPATH=~/.cache/vc-lab-pkgs HF_HOME="$PWD/cache/hf" HF_HUB_DISABLE_TE
 python3 build_dataset.py              # deterministic; same seed -> identical hashes
 python3 train_embedding.py            # bge-small + hard negatives; base vs tuned on held-out families
 python3 rank_eval.py                  # keyword / base dense / tuned dense / hybrid as product rankers
+python3 graph_eval.py                 # graph-backed versus plain hybrid retrieval on relational questions
 python3 train_sft.py                  # Qwen2.5-0.5B-Instruct LoRA; base vs adapter on held-out families
 python3 train_dpo.py                  # DPO on the merged SFT adapter; compared with the SFT adapter
 python3 simulator.py                  # single vs verifier workflow in a tool environment with no publish tool
@@ -74,4 +75,26 @@ The standard test shares every question template with training, so the challenge
 better estimate. On the 36 missing-evidence challenge tasks the SFT adapter abstains on only 11
 (31%) and makes one critical error; the other 24 get a wrong decision. That is why it is not used
 by the assistant.
+
+### Graph-backed versus plain hybrid retrieval
+
+`graph_eval.py` answers the roadmap's Phase 5 question on generated data: 24 products, 36 typed
+relations (`replaced_by`, `pairs_with`), 144 relational questions that name one product and ask
+about the related one, and the dataset's 192 direct questions as a control. Every relation also
+exists as a text passage, so plain retrieval has the same information.
+
+| Method | Relational recall@1 | Relational recall@5 | Direct recall@1 |
+|---|---|---|---|
+| Keyword | 0.014 | 0.292 | 0.667 |
+| Dense (bge-small) | 0.0 | 0.181 | 0.943 |
+| Hybrid | 0.014 | 0.222 | 0.958 |
+| Two-pass hybrid (follow the best relation passage) | 0.014 | 0.604 | 0.464 |
+| Graph + hybrid (follow the typed edge, then rank) | 1.0 | 1.0 | 0.958 |
+
+Plain retrieval returns the named product's passage instead of the related one in 96% of
+relational questions. Following the typed edge fixes that and leaves direct questions
+unchanged; the two-pass variant helps recall@5 but damages direct questions. Limits: the
+graph method finds the named product by exact name and the relation by a cue word, so its
+perfect score is by construction. Entity resolution and relation detection on real questions
+are not measured, and nothing here is served. Result: `results/graph-comparison.json`.
 

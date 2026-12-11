@@ -252,3 +252,46 @@ def test_registry_promotion_is_computed_never_asserted() -> None:
         promotion("dpo-adapter", sft, better, good)[0] == "unpromoted",
         "DPO is compared with the SFT adapter on the challenge set, which was not scored for it",
     )
+
+
+def test_graph_comparison_set_is_deterministic_and_fair() -> None:
+    """The relational set must be reproducible, ask about the related product (never the named
+    one), and give plain retrieval the same relation as text."""
+    import graph_eval
+
+    products, direct = graph_eval.catalog()
+    edges = graph_eval.relations(products)
+    expect(edges == graph_eval.relations(graph_eval.catalog()[0]), "relations are deterministic")
+    expect(len(edges) == len(set(edges)) and all(s != t for s, _, t in edges), "no duplicate or self edges")
+    for subject, predicate, target in edges:
+        same_category = products[subject]["noun"] == products[target]["noun"]
+        expect(same_category == (predicate == "replaced_by"), f"{predicate} links the right categories")
+    cases = graph_eval.questions(products, edges)
+    expect(
+        len(cases) == sum(len(products[t]["passages"]) for _, _, t in edges),
+        "one question per target passage",
+    )
+    for case in cases:
+        expect(case["named"] in case["query"], "the question names the subject product")
+        expect(case["target"] not in case["query"], "the question never names the related product")
+        expect(
+            case["gold"] in products[case["target"]]["passages"],
+            "the gold passage belongs to the related product",
+        )
+        expect(
+            graph_eval.label_of(case["gold"]) in case["query"],
+            "the question asks for the gold passage's attribute",
+        )
+    expect(
+        all(row["gold"].startswith(row["named"] + ":") for row in direct), "direct questions are the control"
+    )
+    recorded = json.loads((LAB / "results" / "graph-comparison.json").read_text(encoding="utf-8"))
+    expect(
+        recorded["relations"] == len(edges) and recorded["relational_questions"] == len(cases),
+        "the committed result was produced from this set",
+    )
+    methods = {m["method"]: m for m in recorded["methods"]}
+    expect(
+        methods["graph+hybrid"]["direct"] == methods["hybrid"]["direct"],
+        "the graph method is plain hybrid on direct questions",
+    )
