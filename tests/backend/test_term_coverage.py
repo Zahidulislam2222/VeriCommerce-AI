@@ -98,3 +98,41 @@ def test_a_variant_option_title_is_never_a_type_word(settings: Any) -> None:
     names = RetrievalEngine(settings).aliases(Database(), "tenant", {"p1", "v1"})  # type: ignore[arg-type]
     expect({"trail", "jacket", "outerwear"} <= names["p1"], "the parent is named by its name and type")
     expect(names["v1"] == set(), "a variant is named only by its exact SKU, never by option words")
+
+
+def test_two_named_products_never_borrow_each_others_evidence(client: Any) -> None:
+    # "lamp" names the table light and "audio" the headphones' category: the headphones' cable
+    # passage must not answer a question about the lamp.
+    expect(ask(client, "Does the lamp include an audio cable?")["abstained"], "two named products")
+
+
+def test_word_vector_coverage_is_bounded_and_fails_towards_abstention(settings: Any) -> None:
+    import threading
+
+    import numpy as np
+    from vericommerce_core.retrieval import RetrievalEngine
+
+    class Model:
+        calls = 0
+
+        def embed(self, words: list[str]) -> Any:
+            Model.calls += 1
+            return [np.ones(4, dtype=np.float32) for _ in words]  # every word identical: all "close"
+
+    engine = RetrievalEngine(
+        settings.model_copy(update={"term_vector_max_words": 10, "word_vector_cache_size": 100})
+    )
+    engine.model = Model()
+    passage = [{"passage_id": "p", "text": "alpha beta gamma"}]
+    expect(
+        engine.close_terms({"delta": ["delta"]}, passage) == {"p": {"delta"}}, "close vectors cover a term"
+    )
+    wide = [{"passage_id": "p", "text": " ".join(f"word{i}" for i in range(20))}]
+    expect(engine.close_terms({"delta": ["delta"]}, wide) == {}, "over the word cap: nothing covered")
+    engine.lock = threading.Lock()
+    engine.lock.acquire()
+    engine.settings = engine.settings.model_copy(update={"embedding_query_timeout_seconds": 0.05})
+    expect(engine.close_terms({"omega": ["omega"]}, passage) == {}, "model busy: nothing covered")
+    engine.lock.release()
+    engine.model = None
+    expect(engine.close_terms({"omega": ["omega"]}, passage) == {}, "no model: nothing covered")

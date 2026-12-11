@@ -143,7 +143,12 @@ class RetrievalEngine:
         passages = [p for p in everything if p["product_id"] in eligible]
         if not passages:
             return {"method": self.status()["method"], "results": [], "retrieval": self.status()}
-        aliases = set().union(*(names.get(pid, set()) for pid in eligible))
+        # One named product: its type words are names, not terms. Several ("the lamp's audio cable"):
+        # the words stay terms, so no single product's passage can answer by covering half of them.
+        parents_named = {pid for pid in eligible if names.get(pid)}
+        aliases = (
+            set().union(*(names.get(pid, set()) for pid in eligible)) if len(parents_named) <= 1 else set()
+        )
         # A SKU written in full ("COPPER-SKU") is a name: its parts are not question terms.
         written = set(re.findall(r"[a-z0-9_-]+", request.query.casefold()))
         for row in db.execute(
