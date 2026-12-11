@@ -41,8 +41,14 @@ class Settings(BaseSettings):
     search_limit: int = Field(default=5, ge=1, le=20)
     max_search_limit: int = Field(default=10, ge=1, le=20)
     lexical_min_score: float = Field(default=0.01, ge=0, le=1)
-    # Share of question terms a passage must match before it can support an answer.
-    lexical_min_coverage: float = Field(default=0.5, ge=0, le=1)
+    # Share of question terms one passage must cover before it can support an answer. Every term:
+    # with half, a passage about a related fact answered questions it does not answer (2026-12-11).
+    lexical_min_coverage: float = Field(default=1.0, ge=0, le=1)
+    # A term is also covered by a passage word whose vector is at least this close ("tall"/"height").
+    term_similarity_min: float = Field(default=0.85, ge=0.5, le=1)
+    # Scopes up to this many passages are checked word by word; larger ones only lexical candidates.
+    term_coverage_max_passages: int = Field(default=50, ge=0, le=500)
+    word_vector_cache_size: int = Field(default=5000, ge=100, le=100000)
     rrf_constant: int = Field(default=60, ge=1, le=100)
     dense_min_similarity: float = Field(default=0.35, ge=-1, le=1)
     db_connect_timeout_seconds: int = Field(default=5, ge=1, le=30)

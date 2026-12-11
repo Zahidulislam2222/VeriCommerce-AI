@@ -2,13 +2,12 @@
   "purpose": "Development questions written against backend/data/demo.json to tune and guard answer/abstain behaviour. Not held out: never report these as a held-out result.",
   "created": "2026-12-10",
   "known_misses": {
-    "Does the Forma One support wireless charging?": "Unsupported, but 'support' and 'wireless' (with the policy synonym bluetooth) cover two of three terms in the Bluetooth passage, so it answers. Word coverage cannot separate it; recorded as a precision miss (2026-12-10).",
-    "Is the serum bottle made of glass, and how much liquid does it hold?": "Supported, declined: wording shares too few terms with 'Net contents: 30 mL... green glass bottle' (recall miss, precision-first).",
-    "Can I use the lamp outdoors in the rain?": "Supported ('indoor, dry-location use only'), declined: no shared terms beyond 'use' (recall miss, precision-first).",
-    "How tall is the Arc Light and how wide is its shade?": "Supported ('32 cm high, 24 cm shade diameter'), declined: 'tall'/'wide' do not match 'high'/'diameter' (recall miss, precision-first).",
-    "Can the Forma One be used outdoors?": "Unsupported, answered: two content terms need only one match and 'used' matches 'using' (two-term weakness).",
-    "How loud is the Forma One volume?": "Unsupported, answered: two content terms need only one match and 'volume' appears in the battery passage (two-term weakness).",
-    "What is the lamp's battery life?": "Unsupported, answered from the Forma One battery passage: products are scoped only by full name, SKU or explicit product_id, so a type word ('lamp') does not exclude other products' evidence (cross-product limitation)."
+    "How many hours of playback does the Forma One battery give?": "Supported, declined since 2026-12-11: every term must be covered and 'give' is in no passage (recall miss, precision-first).",
+    "Is the serum bottle made of glass, and how much liquid does it hold?": "Supported, declined: 'liquid' and 'hold' are in no passage (recall miss, precision-first).",
+    "What should I do before using the serum for the first time?": "Supported ('Patch test before first use'), declined: 'time' is in no passage (recall miss, precision-first).",
+    "Can I use the lamp outdoors in the rain?": "Supported ('indoor, dry-location use only'), declined: 'rain' is in no passage (recall miss, precision-first).",
+    "Which Bluetooth version is documented?": "Supported ('Bluetooth 5.3'), declined: 'version' is in no passage; knowing 5.3 is a version needs language understanding (recall miss).",
+    "How loud is the Forma One volume?": "Unsupported, answered: 'volume' appears in the battery passage and the embedding model puts 'loud' close to a word there; word coverage cannot tell that the passage only names volume as a factor (precision miss, 2026-12-11)."
   },
   "supported": [
     "How many hours of playback does the Forma One battery give?",
@@ -41,7 +40,7 @@
     "How loud is the Forma One volume?",
     "What is the lamp's battery life?"
   ],
-  "note": "Rule: coverage of at least half the searchable content terms (with policy synonyms); products scoped only by full name, SKU or explicit product_id. Measured 2026-12-10: supported answered 7/10; unsupported declined 13/17; cross-product questions declined 5/6. Misses listed with reasons; the test fails if one silently changes.",
+  "note": "Rule since 2026-12-11: every searchable content term must be covered by one passage — by the word, a maintained synonym, a one-letter typo, or a passage word whose vector is at least 0.85 similar; product-type words ('the lamp') scope the question like a full name. Measured 2026-12-11 with the pinned model: supported answered 5/10; unsupported declined 16/17. The earlier half-coverage rule answered 7/10 but also answered 4 unsupported questions.",
   "cross_product": [
     "How tall and wide is the bottle?",
     "What is the width of the headphones?",
