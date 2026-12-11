@@ -553,3 +553,31 @@ test('contract model lab tables and card are reachable by keyboard', async ({ pa
   await splits.focus();
   await expect(splits).toBeFocused();
 });
+
+test('contract readable text meets the design minimum and draft buttons name their product', async ({ page }) => {
+  await mock(page);
+  // Text inside aria-hidden illustrations is decorative; everything else must be at least --text-min (12px).
+  const small = () => page.evaluate(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const found = new Set<string>();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const element = node.parentElement;
+      if (!node.textContent?.trim() || !element || !element.getClientRects().length) continue;
+      const style = getComputedStyle(element);
+      if (style.visibility === 'hidden' || element.closest('[aria-hidden="true"]')) continue;
+      if (parseFloat(style.fontSize) < 12) found.add(`${style.fontSize} ${element.className || element.tagName}`);
+    }
+    return [...found];
+  });
+  for (const path of ['/', '/pricing', '/privacy', '/docs', '/contact']) {
+    await page.goto(path);
+    await expect(page.locator('main h1')).toBeVisible();
+    expect(await small(), path).toEqual([]);
+  }
+  for (const view of ['overview', 'ask', 'evidence', 'drafts', 'import', 'lab', 'activity', 'compare', 'review', 'connections', 'recommend', 'publishing', 'account']) {
+    await open(page, view);
+    expect(await small(), view).toEqual([]);
+  }
+  await open(page, 'overview');
+  for (const product of fixture.products) await expect(page.getByRole('button', { name: `Prepare draft: ${product.name}`, exact: true })).toBeVisible();
+});

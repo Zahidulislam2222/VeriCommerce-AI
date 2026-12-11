@@ -36,12 +36,13 @@ Colour, type, spacing, radius and font tokens are defined once, in the first
 `:root` block of `src/styles.css`. New styles use those custom properties
 (`var(--wine)`, `var(--space-4)`, `var(--text-min)`) rather than raw values.
 
-Readable text must be at least `--text-min` (12px). As measured on
-2026-12-10, older stylesheets still hold 392 smaller sizes and 175 raw
-colour values. Many of these are inside decorative miniature product
-illustrations, but some are readable labels. `src/design-baseline.json`
-records those counts per file, and `tests/design-tokens.test.mjs` fails if
-any file gains more. Reducing the debt means lowering the matching number in
-the same change. Replacing the remaining small sizes is a visual redesign
-with page-by-page review. It is scheduled with the Phase 10 interface pass
-and is not done yet.
+Readable text must be at least `--text-min` (12px). On 2026-12-10 the stylesheets
+held 392 smaller sizes and 175 raw colour values. On 2026-12-11 a measured pass
+found about 1,700 readable text nodes below the minimum across the public pages
+and the workspace, and raised every one of them: 384 declarations now use
+`var(--text-min)`. Nine smaller sizes remain, all inside decorative illustrations
+marked `aria-hidden`. A browser test fails if readable text below the minimum
+returns. The 174 remaining raw colours are shades with no matching token; turning
+them into tokens is a palette decision and is not done. `src/design-baseline.json`
+records the counts per file, and `tests/design-tokens.test.mjs` fails if any file
+gains more. Reducing the debt means lowering the matching number in the same change.
