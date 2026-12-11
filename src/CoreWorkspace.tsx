@@ -76,6 +76,8 @@ async function fetchScopedSnapshot(context?: SnapshotContext): Promise<Snapshot>
   const account = receivedAccount.authenticated && !receivedAccount.memberships.some((member) => member.tenant_id === receivedAccount.active_tenant_id)
     ? { ...receivedAccount, active_tenant_id: undefined, capabilities: [] } : receivedAccount;
   if (context?.expected && (account.authenticated !== context.expected.account.authenticated || account.user?.id !== context.expected.account.user?.id || account.active_tenant_id !== context.expected.account.active_tenant_id)) throw new WorkspaceScopeError();
+  // A password sign-in waiting for its second factor may read only the account itself; workspace reads refuse it.
+  if (account.authenticated && account.mfa_pending) return accountShell(account, capabilities, phaseCopy.account.mfaPendingShell, context);
   if (account.authenticated && !account.active_tenant_id) return accountShell(account, capabilities, phaseCopy.account.noWorkspace, context);
   let session: { tenant_id: string };
   try { session = await ensureSession(context ? () => checkSnapshot(context) : undefined) as { tenant_id: string }; }
@@ -178,7 +180,8 @@ export default function CoreWorkspace({ onBack }: { onBack: () => void }) {
     setBusy(label); setError(''); setNotice('');
     try { await action(); } catch (caught) {
       if (operation !== operationGeneration.current) return;
-      if (caught instanceof WorkspaceScopeError || (caught instanceof CoreError && (caught.status === 401 || caught.status === 403))) {
+      // A second-factor refusal leaves identity and membership unchanged, so the signed-in view stays.
+      if (caught instanceof WorkspaceScopeError || (caught instanceof CoreError && (caught.status === 401 || (caught.status === 403 && !caught.mfa)))) {
         clearQuestions(); identityOwner.current = ''; setRecovery(null);
         setWorkspaceScope();
         setSnapshot(null); setAnswer(null); setDialog(null); setCatalog(''); setQuery(''); setScope(''); setJob(null); setLoading(true);
