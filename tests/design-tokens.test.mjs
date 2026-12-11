@@ -5,7 +5,8 @@ import { URL } from 'node:url';
 
 // Gate G15 ratchet: design debt may only fall. Tokens live once, in src/styles.css :root.
 const baseline = JSON.parse(readFileSync(new URL('../src/design-baseline.json', import.meta.url)));
-const size = /(?:font-size:|font:[^;}]*? )([0-9]+(?:\.[0-9]+)?)px/g;
+// Catches a size anywhere in a declaration: `font-size: 9px`, `font:11px/1.8 x` and `font:500 11px/1 x`.
+const size = /(?:font-size:\s*|font:\s*(?:[^;}]*?\s)?)([0-9]+(?:\.[0-9]+)?)px/g;
 const hex = /#[0-9a-fA-F]{3,8}\b/g;
 
 function measure(file) {

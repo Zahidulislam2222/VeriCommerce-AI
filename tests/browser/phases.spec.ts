@@ -553,3 +553,43 @@ test('contract model lab tables and card are reachable by keyboard', async ({ pa
   await splits.focus();
   await expect(splits).toBeFocused();
 });
+
+test('contract readable text meets the design minimum and draft buttons name their product', async ({ page }) => {
+  await mock(page);
+  // Text inside aria-hidden illustrations is decorative; everything else must be at least --text-min (12px).
+  const small = () => page.evaluate(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const found = new Set<string>();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const element = node.parentElement;
+      if (!node.textContent?.trim() || !element || !element.getClientRects().length) continue;
+      const style = getComputedStyle(element);
+      if (style.visibility === 'hidden' || element.closest('[aria-hidden="true"]')) continue;
+      if (parseFloat(style.fontSize) < 12) found.add(`${style.fontSize} ${element.className || element.tagName}`);
+    }
+    return [...found];
+  });
+  const publicPages = ['/', '/platform', '/pricing', '/about', '/contact', '/docs', '/changelog', '/security', '/legal', '/privacy',
+    '/terms', '/cookies', '/accessibility', '/legal/us', '/legal/eu'];
+  for (const path of publicPages) {
+    await page.goto(path);
+    await expect(page.locator('main h1')).toBeVisible();
+    expect(await small(), path).toEqual([]);
+  }
+  // The sample workspace has its own stylesheet rules; it must also fit a 320px screen with the larger text.
+  const original = page.viewportSize()!;
+  for (const view of ['overview', 'catalog', 'evidence', 'drafts', 'lab']) {
+    await page.goto(`/workspace#${view}`);
+    await expect(page.locator('.workspace-header')).toBeVisible();
+    expect(await small(), `/workspace#${view}`).toEqual([]);
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `/workspace#${view} at 320`).toBe(true);
+    await page.setViewportSize(original);
+  }
+  for (const view of ['overview', 'ask', 'evidence', 'drafts', 'import', 'lab', 'activity', 'compare', 'review', 'connections', 'recommend', 'publishing', 'account']) {
+    await open(page, view);
+    expect(await small(), view).toEqual([]);
+  }
+  await open(page, 'overview');
+  for (const product of fixture.products) await expect(page.getByRole('button', { name: `Prepare draft: ${product.name}`, exact: true })).toBeVisible();
+});
