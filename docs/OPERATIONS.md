@@ -93,7 +93,7 @@ These are proposed alert starting points, to be calibrated with a minimum useful
 
 ## Proposed backup and restoration policy
 
-Earlier roadmap planning used **RPO≤24 hours** and **RTO≤4 hours** as examples. These are not approved recovery objectives for valuable merchant data. RPO is maximum acceptable data loss relative to the incident; RTO runs from incident declaration through validated service recovery. Before onboarding, Zahidul and the data owner must agree acceptable objectives from the data value, failure risk and operating cost, then measure them in representative isolated recovery exercises. Point-in-time restoration checks do not establish either objective.
+For this demonstration release (generated and permitted data only) the owner approved **RPO≤24 hours** and **RTO≤4 hours** on 2026-12-11; the nightly backup and the 13.6 s restore rehearsal are measured against them. These are not approved recovery objectives for valuable merchant data. RPO is maximum acceptable data loss relative to the incident; RTO runs from incident declaration through validated service recovery. Before onboarding, Zahidul and the data owner must agree acceptable objectives from the data value, failure risk and operating cost, then measure them in representative isolated recovery exercises. Point-in-time restoration checks do not establish either objective.
 
 Before valuable durable data is accepted, assign an operator and confirm the backup destination is available. Schedule consistent PostgreSQL dumps, model/release manifests and required protected configuration; separately handle future evidence objects. Encrypt off-server copies with independently recoverable keys, define retention/deletion/legal-hold rules, restrict access and alert on missed/unrestorable copies. These are required additions, not verified present controls.
 
@@ -170,7 +170,7 @@ What exists because of this project, so a later authorized shutdown removes noth
 | Credentials: server access, database roles, session and second-factor keys, operations tokens, Shopify app secret and store token, mail password, hub token | The private recovery file and the server's protected settings files | Revoke at each provider, then remove; a retired value is kept in the recovery file, labelled inactive |
 | Public repository, Google Doc and PDF | GitHub and the owner's Drive | Owner decision; archiving the repository keeps the history |
 
-Retention is not yet decided for backups or for accounts registered on the live site; until it is, backups are kept and never deleted by a script.
+Backup retention (owner decision, 2026-12-11): the nightly job keeps the newest 30 scheduled archives on the build PC and deletes older ones, only after that night's archive has been restored in a drill and recorded on the server; manually taken archives are never deleted. Alerts go by GitHub's failure email from the scheduled status check; no other channel is configured. Retention is not yet decided for accounts registered on the live site.
 
 ## Assistant and database operating boundaries
 
