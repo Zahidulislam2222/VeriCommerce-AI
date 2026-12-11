@@ -160,6 +160,16 @@ The only sequential scans were on the tombstone and publication tables, which we
 
 **Recovery.** From the newest encrypted off-server backup (taken 1.2 hours earlier) to a fresh PostgreSQL 17 container answering real requests through the API: 8.7 s to a restored database, 10.9 s including the upgrade from the deployed schema (migrations 001–007) to the current one (001–009), 13.6 s to a successful session and product read (24.9 s on the first run). Row counts for accounts, workspaces, products, passages and drafts were unchanged by the upgrade, and the restricted role saw no rows without a workspace context. This is the application part of recovery only: it excludes provisioning a replacement server, DNS and restoring protected settings.
 
+**Workload.** 100 virtual users, each with its own new workspace (100 is the configured maximum of active demo workspaces and of session creations per hour), on the current code with the dense model loaded. The API and worker were each pinned to one CPU core, as production limits each to 1 CPU; PostgreSQL was not CPU-limited, unlike production. Mix: product list 35%, sources 20%, overview 15%, hybrid search 20%, cited answers 10%.
+
+| Phase | Offered | Achieved | Errors | p95 reads | p95 search / answers | Worst p99 |
+|---|---|---|---|---|---|---|
+| Steady, 120 s | 10 req/s | 9.8 req/s | 0 of 1,170 | 96–109 ms | 627 / 623 ms | 1.25 s |
+| Burst ×5, 45 s | 50 req/s | 45.3 req/s | 0 of 2,040 | 621–833 ms | 960 / 1,043 ms | 2.30 s |
+| Recovery, 30 s | 10 req/s | 12.2 req/s | 0 of 367 | 60–110 ms | 116 / 132 ms | 176 ms |
+
+The steady-phase search and answer tail is cold start: every workspace's first hybrid request embeds its passages under the shared model lock (the vectors are then stored). Recovery shows the warm figures. Saturation was not reached, so this is a lower bound on what one API core handles, not a capacity limit, and it says nothing about the shared server's other tenants or its database limits.
+
 **Failure drills.** With the database stopped, a request returned 503 in 0.02 s, liveness stayed 200 and readiness 503; one second after the database started again requests succeeded without restarting the API. With the worker killed, three accepted jobs stayed queued and each completed exactly once (one attempt) within 1.8 s of the worker restarting. With the embedding model enabled but absent, readiness reported `degraded` with the reason and search answered by keyword.
 
 ## Validation and admission
