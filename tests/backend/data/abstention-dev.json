@@ -7,7 +7,8 @@
     "What should I do before using the serum for the first time?": "Supported ('Patch test before first use'), declined: 'time' is in no passage (recall miss, precision-first).",
     "Can I use the lamp outdoors in the rain?": "Supported ('indoor, dry-location use only'), declined: 'rain' is in no passage (recall miss, precision-first).",
     "Which Bluetooth version is documented?": "Supported ('Bluetooth 5.3'), declined: 'version' is in no passage; knowing 5.3 is a version needs language understanding (recall miss).",
-    "How loud is the Forma One volume?": "Unsupported, answered: 'volume' appears in the battery passage and the embedding model puts 'loud' close to a word there; word coverage cannot tell that the passage only names volume as a factor (precision miss, 2026-12-11)."
+    "How loud is the Forma One volume?": "Unsupported, answered: 'volume' appears in the battery passage and the embedding model puts 'loud' close to a word there; word coverage cannot tell that the passage only names volume as a factor (precision miss, 2026-12-11).",
+    "What cable comes with the headphones for a wired connection?": "Supported ('included audio cable'), declined since 2026-12-11: 'comes' is in no passage; 'come' is not a stop word because it can carry the question ('Does the battery come out?') (recall miss, precision-first)."
   },
   "supported": [
     "How many hours of playback does the Forma One battery give?",
@@ -40,7 +41,7 @@
     "How loud is the Forma One volume?",
     "What is the lamp's battery life?"
   ],
-  "note": "Rule since 2026-12-11: every searchable content term must be covered by one passage — by the word, a maintained synonym, a one-letter typo, or a passage word whose vector is at least 0.85 similar; product-type words ('the lamp') scope the question like a full name. Measured 2026-12-11 with the pinned model: supported answered 5/10; unsupported declined 16/17. The earlier half-coverage rule answered 7/10 but also answered 4 unsupported questions.",
+  "note": "Rule since 2026-12-11: every searchable content term must be covered by one lexical-candidate passage — by the word, a maintained synonym, or a passage word whose vector is at least 0.85 similar; product-type words ('the lamp') scope the question like a full name. Measured 2026-12-11 with the pinned model: supported answered 4/10; unsupported declined 16/17. The earlier half-coverage rule answered 7/10 but also answered 4 unsupported questions.",
   "cross_product": [
     "How tall and wide is the bottle?",
     "What is the width of the headphones?",

@@ -19,14 +19,6 @@ def ask(client: Any, query: str, product_id: str | None = None) -> dict[str, Any
     return dict(reply.json())
 
 
-def test_one_edit_is_a_typo_only_for_longer_words() -> None:
-    from vericommerce_core.retrieval import near
-
-    expect(near("batery", "battery") and near("verdent", "verdant") and near("cable", "cable"), "typos match")
-    expect(not near("dose", "does") and not near("cost", "most"), "short words never match by one edit")
-    expect(not near("charge", "changes") and not near("cable", "tables"), "two edits never match")
-
-
 def test_a_related_passage_never_answers_a_question_about_a_missing_fact(client: Any) -> None:
     # Each shares most of its words with one passage, which still does not state the fact asked for.
     for question in (
@@ -49,18 +41,29 @@ def test_a_product_type_word_scopes_the_question_like_its_name(client: Any) -> N
     )
 
 
-def test_a_misspelt_word_or_name_is_still_covered(client: Any) -> None:
-    answer = ask(client, "What is the batery life of the Forma One?")
-    expect(not answer["abstained"], "a one-letter typo of a passage word is covered")
+def test_words_one_letter_from_a_product_word_are_not_names_or_matches(client: Any) -> None:
+    """Review of 2026-12-11: one-edit matching turned real words into other words ("night" into
+    "light", "tower" into "power", "cable" into "table") and answered unsupported questions."""
+    for question in (
+        "Can the lamp be used at night?",
+        "Is the lamp tablet compatible?",
+        "Is the Arc Table Light a tower lamp?",
+        "Does the Forma One come with a table?",
+        "Does the Forma One battery come out?",
+        "What kind of battery is in the Forma One?",
+    ):
+        expect(ask(client, question)["abstained"], question)
+    cable = ask(client, "Is a cable included?")
+    expect(not cable["abstained"], "the cable question is not scoped to the table lamp")
     expect(
-        {c["product_id"] for c in answer["citations"]} == {"forma-one"},
-        "the cited passage is the battery one",
+        {c["product_id"] for c in cable["citations"]} == {"forma-one"},
+        "the headphones' cable passage answers",
     )
 
 
 def test_a_variant_option_title_is_never_a_type_word(settings: Any) -> None:
-    """Shopify variants carry their option title ("Black / Large") as subtitle; scoping on it once
-    excluded the right product (2026-12-10). Variants are named by SKU only."""
+    """Shopify variants carry their option title ("Black / Large") as subtitle and often option words in
+    their SKU; scoping on either can exclude the right product (2026-12-10). Only an exact SKU names one."""
     from vericommerce_core.retrieval import RetrievalEngine
 
     rows = [
@@ -94,4 +97,4 @@ def test_a_variant_option_title_is_never_a_type_word(settings: Any) -> None:
 
     names = RetrievalEngine(settings).aliases(Database(), "tenant", {"p1", "v1"})  # type: ignore[arg-type]
     expect({"trail", "jacket", "outerwear"} <= names["p1"], "the parent is named by its name and type")
-    expect(names["v1"] == {"tj", "blk", "l"}, "the variant is named by its SKU only")
+    expect(names["v1"] == set(), "a variant is named only by its exact SKU, never by option words")

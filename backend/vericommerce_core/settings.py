@@ -46,8 +46,10 @@ class Settings(BaseSettings):
     lexical_min_coverage: float = Field(default=1.0, ge=0, le=1)
     # A term is also covered by a passage word whose vector is at least this close ("tall"/"height").
     term_similarity_min: float = Field(default=0.85, ge=0.5, le=1)
-    # Scopes up to this many passages are checked word by word; larger ones only lexical candidates.
-    term_coverage_max_passages: int = Field(default=50, ge=0, le=500)
+    # At most this many best-ranked lexical candidates are checked term by term per request.
+    term_coverage_max_passages: int = Field(default=50, ge=1, le=500)
+    # Word-vector coverage is skipped (more abstention) when a request would embed more words.
+    term_vector_max_words: int = Field(default=400, ge=10, le=5000)
     word_vector_cache_size: int = Field(default=5000, ge=100, le=100000)
     rrf_constant: int = Field(default=60, ge=1, le=100)
     dense_min_similarity: float = Field(default=0.35, ge=-1, le=1)

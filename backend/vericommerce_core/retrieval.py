@@ -75,15 +75,11 @@ class RetrievalEngine:
         self, query: str, product_names: list[str], aliases: set[str] | frozenset[str] = frozenset()
     ) -> dict[str, list[str]]:
         """Question terms (minus stop words, product names and product-type words), each with its
-        maintained expansions. A misspelt name or type word ("verdent") is still a name."""
-        excluded = set(self.policy["stop_words"])
+        maintained expansions."""
+        excluded = set(self.policy["stop_words"]) | set(aliases)
         for name in product_names:
             excluded.update(re.findall(r"[a-z0-9]+", name.lower()))
-        words = [
-            t
-            for t in re.findall(r"[a-z0-9]+", query.lower())
-            if t not in excluded and not any(near(t, alias) for alias in aliases)
-        ]
+        words = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if t not in excluded]
         # Weak terms ("documented", "listed") rarely carry the subject, but when nothing else is
         # left they are the subject ("What documentation is included?") and must still count.
         weak = set(self.policy["weak_terms"])
@@ -101,27 +97,27 @@ class RetrievalEngine:
         """Words that name each product: its name, its product type and its category.
 
         A variant's subtitle is its option title ("Black / Large"), not a type, so variants are
-        named only by their SKU; a type word names the parent and, through it, its variants.
+        named only by an exact SKU; a type word names the parent and, through it, its variants.
         """
         stop = set(self.policy["stop_words"])
         found: dict[str, set[str]] = {}
         for row in db.execute(
             "SELECT id,fields->>'name' AS name,fields->>'subtitle' AS subtitle,"
-            "fields->>'product_type' AS product_type,fields->>'category' AS category,fields->>'sku' AS sku,"
+            "fields->>'product_type' AS product_type,fields->>'category' AS category,"
             "fields->>'parent_product_id' AS parent "
             "FROM products WHERE tenant_id=%s AND id=ANY(%s)",
             (tenant_id, list(products)),
         ).fetchall():
-            sku = set(re.findall(r"[a-z0-9]+", (row["sku"] or "").lower()))
             if row["parent"]:
-                found[row["id"]] = sku
+                found[row["id"]] = set()  # an exact SKU already scopes a variant (eligible_products)
                 continue
             # A subtitle reads "Over-ear headphones · Chalk": only the part before the dot is a type.
             subtitle = (row["subtitle"] or "").split("·")[0]
             text = " ".join(filter(None, (row["name"], subtitle, row["product_type"], row["category"])))
             words = {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 4 and w not in stop}
-            # A SKU names one product exactly, so every part of it is a name, however short.
-            found[row["id"]] = words | sku | {w[:-1] for w in words if w.endswith("s") and len(w) > 4}
+            found[row["id"]] = (
+                words | {w[:-1] for w in words if w.endswith("s") and len(w) > 4} | {w + "s" for w in words}
+            )
         return found
 
     def search(self, db: Connection, tenant_id: str, request: SearchInput) -> dict[str, Any]:
@@ -133,7 +129,7 @@ class RetrievalEngine:
             # Unscoped: a product-type word ("the lamp") scopes the question like a full name does,
             # so another product's passage can never answer it.
             words = re.findall(r"[a-z0-9]+", request.query.lower())
-            named = {pid for pid, alias in names.items() if any(near(w, a) for w in words for a in alias)}
+            named = {pid for pid, alias in names.items() if alias & set(words)}
             if named:
                 parents = {
                     row["id"]: row["parent"]
@@ -148,6 +144,14 @@ class RetrievalEngine:
         if not passages:
             return {"method": self.status()["method"], "results": [], "retrieval": self.status()}
         aliases = set().union(*(names.get(pid, set()) for pid in eligible))
+        # A SKU written in full ("COPPER-SKU") is a name: its parts are not question terms.
+        written = set(re.findall(r"[a-z0-9_-]+", request.query.casefold()))
+        for row in db.execute(
+            "SELECT fields->>'sku' AS sku FROM products WHERE tenant_id=%s AND id=ANY(%s)",
+            (tenant_id, list(eligible)),
+        ).fetchall():
+            if row["sku"] and str(row["sku"]).casefold() in written:
+                aliases.update(re.findall(r"[a-z0-9]+", str(row["sku"]).lower()))
         tokens = self.tokens(request.query, [p["product_name"] for p in passages], aliases)
         if not tokens:
             return {"method": self.status()["method"], "results": [], "retrieval": self.status()}
@@ -182,14 +186,10 @@ class RetrievalEngine:
             ).fetchall()
         }
         groups = {term: words for term, words in groups.items() if term in searchable} or groups
-        # Passages that may support an answer: the lexical candidates, or every passage in scope
-        # when the scope is small enough to check word by word (a synonym or typo matches no index).
+        # Only lexical candidates may support an answer (a passage must share a question word), and
+        # only the best-ranked few are checked term by term, which bounds the work per request.
         by_id = {str(p["passage_id"]): p for p in passages}
-        considered = (
-            list(by_id)
-            if len(passages) <= self.settings.term_coverage_max_passages
-            else [identity for identity, _ in candidates]
-        )
+        considered = [identity for identity, _ in candidates][: self.settings.term_coverage_max_passages]
         matched: dict[str, set[str]] = {}
         if considered:
             rows = db.execute(
@@ -213,11 +213,6 @@ class RetrievalEngine:
             >= needed
         }
         lexical = [(identity, score) for identity, score in candidates if identity in covered]
-        lexical += [
-            (identity, 0.0)
-            for identity in considered
-            if identity in covered and identity not in dict(lexical)
-        ]
         # A dense similarity alone is insufficient evidence of a documented answer.
         # Only passages with independently matching lexical subject matter are eligible.
         allowed_ids = {identity for identity, _ in lexical}
@@ -251,43 +246,44 @@ class RetrievalEngine:
     def close_terms(
         self, groups: dict[str, list[str]], passages: list[dict[str, Any]]
     ) -> dict[str, set[str]]:
-        """Terms each passage covers without sharing a word: a misspelling of one of its words
-        ("batery"), or a word whose vector is very close to one of its words ("tall" and "height").
+        """Terms each passage covers through a word whose vector is very close to one of its words
+        ("tall" and "height"), for terms no word or maintained synonym covers.
 
         Only very close vectors count: looser ones also join near-misses ("waterproof" and "dry"),
-        which would let a related passage answer a question it does not answer.
+        which would let a related passage answer a question it does not answer. Bounded: at most
+        `term_vector_max_words` words are embedded per request; past that, or with the model busy or
+        absent, fewer terms are covered, which means more abstention, never more answers.
         """
         found: dict[str, set[str]] = {}
-        words = {str(p["passage_id"]): set(re.findall(r"[a-z0-9]+", p["text"].lower())) for p in passages}
-        for identity, vocabulary in words.items():
-            for term in groups:
-                if any(near(term, word) for word in vocabulary):
-                    found.setdefault(identity, set()).add(term)
-        open_terms = [t for t in groups if not all(t in found.get(i, set()) for i in words)]
-        if self.model is None or not open_terms:
+        stop = set(self.policy["stop_words"])
+        words = {
+            str(p["passage_id"]): {w for w in re.findall(r"[a-z0-9]+", p["text"].lower()) if w not in stop}
+            for p in passages
+        }
+        if self.model is None or not groups or not words:
             return found
-        wait = self.settings.embedding_query_timeout_seconds
-        if not self.lock.acquire(timeout=wait):
-            return found  # the model is busy: fewer terms covered means more abstention, never less
+        wanted = sorted(set().union(*words.values()) | set(groups))
+        if len(wanted) > min(self.settings.term_vector_max_words, self.settings.word_vector_cache_size):
+            return found
+        if not self.lock.acquire(timeout=self.settings.embedding_query_timeout_seconds):
+            return found
         try:
-            wanted = sorted(set().union(*words.values()) | set(open_terms))
             missing = [w for w in wanted if w not in self.word_vectors]
-            for word, vector in zip(missing, self.model.embed(missing), strict=True):
-                self.word_vectors[word] = vector / np.linalg.norm(vector)
-                if len(self.word_vectors) > self.settings.word_vector_cache_size:
-                    self.word_vectors.popitem(last=False)
-            vectors: dict[str, Any] = {w: self.word_vectors[w] for w in wanted if w in self.word_vectors}
+            if missing:
+                for word, vector in zip(missing, self.model.embed(missing), strict=True):
+                    self.word_vectors[word] = vector / np.linalg.norm(vector)
+            for word in wanted:
+                self.word_vectors.move_to_end(word)
+            while len(self.word_vectors) > self.settings.word_vector_cache_size:
+                self.word_vectors.popitem(last=False)
+            vectors: dict[str, Any] = {w: self.word_vectors[w] for w in wanted}
         finally:
             self.lock.release()
         for identity, passage_words in words.items():
-            for term in open_terms:
-                tv = vectors.get(term)
-                if tv is None:
-                    continue
+            for term in groups:
                 if any(
-                    w in vectors and float(np.dot(tv, vectors[w])) >= self.settings.term_similarity_min
+                    float(np.dot(vectors[term], vectors[w])) >= self.settings.term_similarity_min
                     for w in passage_words
-                    if w not in self.policy["stop_words"]
                 ):
                     found.setdefault(identity, set()).add(term)
         return found
@@ -375,15 +371,3 @@ class RetrievalEngine:
             "citations": results,
             "retrieval": self.status(),
         }
-
-
-def near(word: str, other: str) -> bool:
-    """Equal, or one edit apart when both are long enough that one edit is a typo, not a new word."""
-    if word == other:
-        return True
-    if min(len(word), len(other)) < 5 or abs(len(word) - len(other)) > 1:
-        return False
-    if len(word) == len(other):
-        return sum(a != b for a, b in zip(word, other, strict=True)) == 1
-    shorter, longer = sorted((word, other), key=len)
-    return any(longer[:i] + longer[i + 1 :] == shorter for i in range(len(longer)))
