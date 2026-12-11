@@ -23,3 +23,4 @@
 
 .research-milestone{padding:20px 0;border-bottom:1px solid var(--line)}.research-milestone h3{font:400 28px var(--serif);margin-bottom:10px}.research-milestone p{font-size:12px;line-height:1.9;color:var(--muted);max-width:680px}
 .window-chrome>span:not(.sample-badge){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.window-chrome .sample-badge,.window-chrome .window-dots{flex-shrink:0}
+@media(max-width:700px){.preview-product-image{height:auto;min-height:110px}}@media(max-width:360px){.workspace-header .sample-badge{display:none}}@media(max-width:340px){.window-chrome>span:not(.sample-badge){display:none}}

@@ -38,11 +38,16 @@ Colour, type, spacing, radius and font tokens are defined once, in the first
 
 Readable text must be at least `--text-min` (12px). On 2026-12-10 the stylesheets
 held 392 smaller sizes and 175 raw colour values. On 2026-12-11 a measured pass
-found about 1,700 readable text nodes below the minimum across the public pages
-and the workspace, and raised every one of them: 384 declarations now use
-`var(--text-min)`. Nine smaller sizes remain, all inside decorative illustrations
-marked `aria-hidden`. A browser test fails if readable text below the minimum
-returns. The 174 remaining raw colours are shades with no matching token; turning
-them into tokens is a palette decision and is not done. `src/design-baseline.json`
-records the counts per file, and `tests/design-tokens.test.mjs` fails if any file
-gains more. Reducing the debt means lowering the matching number in the same change.
+found about 1,700 readable text nodes below the minimum on the public pages and
+the workspace views, and raised 384 declarations to the minimum (383 `font-size`
+values and one `font` shorthand). Nine smaller sizes remain, all inside decorative
+illustrations marked `aria-hidden`. Rules that matched nothing on the visited
+pages (dialogs, signed-in states) were raised without being seen, so those states
+have not been checked by eye. A browser test fails if readable text below the
+minimum returns on the public pages, the sample workspace or the workspace views
+it opens; it does not open dialogs or every data state. The 174 remaining raw
+colours are shades with no exact token (21 are a token colour with transparency);
+turning them into tokens is a palette decision and is not done.
+`src/design-baseline.json` records the counts per file, and
+`tests/design-tokens.test.mjs` fails if any file gains more. Reducing the debt
+means lowering the matching number in the same change.
