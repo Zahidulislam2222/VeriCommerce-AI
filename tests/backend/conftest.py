@@ -49,6 +49,11 @@ def settings() -> Any:
         session_creations_per_hour=100,
         max_active_sessions=100,
         embedding_enabled=False,
+        # The parser child normally answers in about a second (2.4 s measured with every core
+        # oversubscribed). On a build PC that is also training a model it has passed the 10 s
+        # default, which fails the upload job for good and breaks unrelated assertions later in
+        # the test. The limit's own behaviour is tested with an explicit 1 s override.
+        parser_timeout_seconds=30,
         # Enforcement has dedicated tests (test_gate_identity.py); older flows predate it.
         mfa_required_privileged=False,
         # Older flows register without email; test_gate_identity.py covers email-backed registration.

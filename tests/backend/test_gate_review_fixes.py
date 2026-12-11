@@ -148,6 +148,8 @@ def test_export_contains_every_workspace_table(settings: Any) -> None:
 
         while jobs.process_one(settings):
             pass
+        imported = client.get("/api/jobs/" + catalog.json()["job"]["id"]).json()["job"]
+        expect(imported["status"] == "succeeded", f"catalog import job: {imported}")
         image = io.BytesIO()
         Image.new("RGB", (4, 4), (200, 30, 30)).save(image, format="PNG")
         uploaded = client.post(
