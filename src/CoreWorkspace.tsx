@@ -30,7 +30,8 @@ type RecentQuestion = { query: string; scope: string };
 type SnapshotContext = { isCurrent: () => boolean; expected?: Snapshot };
 function checkSnapshot(context?: SnapshotContext) { if (context && !context.isCurrent()) throw new CoreRequestStopped(); }
 function snapshotOwner(data: Snapshot) { return JSON.stringify([data.scopeKey, data.account.authenticated, data.account.user?.id]); }
-function currentView(): CoreView { const hash = window.location.hash.slice(1); return menu.some((item) => item.id === hash) ? hash as CoreView : 'overview'; }
+// Email links (#verify=… / #reset=…) carry a single-use token that only the account view consumes.
+function currentView(): CoreView { const hash = window.location.hash.slice(1); if (/^(verify|reset)=/.test(hash)) return 'account'; return menu.some((item) => item.id === hash) ? hash as CoreView : 'overview'; }
 function safeImage(path?: string): string | undefined { return path && /^\/images\/[a-z0-9-]+\.webp$/.test(path) ? path : undefined; }
 function when(value: string) { return new Date(value).toLocaleString(); }
 function accountShell(account: AccountState, capabilities: PlatformCapabilities, reason: string, context?: SnapshotContext): Snapshot {
