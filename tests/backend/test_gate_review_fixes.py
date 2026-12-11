@@ -67,14 +67,29 @@ def test_unsafe_production_settings_fail_at_startup(settings: Any) -> None:
         Settings(**base, account_email_required=True, mfa_required_privileged=False)
     with pytest.raises(ValueError, match="VC_MFA_ENCRYPTION_KEY"):
         Settings(**base, account_email_required=False, mfa_required_privileged=True)
-    with pytest.raises(ValueError, match="Idle-in-transaction"):
+    # 50 s clears the benchmark floor (40 s + 5 s), so only the Shopify rule can refuse this.
+    with pytest.raises(ValueError, match="Shopify operation budget"):
         Settings(
             **base,
             account_email_required=False,
             mfa_required_privileged=False,
-            db_idle_in_transaction_timeout_ms=20000,
-            shopify_operation_timeout_seconds=30,
+            db_idle_in_transaction_timeout_ms=50000,
+            shopify_operation_timeout_seconds=60,
         )
+    with pytest.raises(ValueError, match="benchmark budget"):
+        Settings(
+            **base,
+            account_email_required=False,
+            mfa_required_privileged=False,
+            db_idle_in_transaction_timeout_ms=45000,
+        )
+    accepted = Settings(
+        **base,
+        account_email_required=False,
+        mfa_required_privileged=False,
+        db_idle_in_transaction_timeout_ms=45001,
+    )
+    assert accepted.db_idle_in_transaction_timeout_ms == 45001
     same = SecretStr("a" * 64)
     with pytest.raises(ValueError, match="own token"):
         Settings(

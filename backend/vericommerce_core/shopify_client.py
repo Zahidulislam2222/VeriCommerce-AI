@@ -41,8 +41,16 @@ class ShopifyClient:
         return remaining
 
     def request(
-        self, shop: str, path: str, payload: dict[str, Any], token: str | None = None, versioned: bool = False
+        self,
+        shop: str,
+        path: str,
+        payload: dict[str, Any],
+        token: str | None = None,
+        versioned: bool = False,
+        retry_throttled: bool = True,
     ) -> dict[str, Any]:
+        """One Shopify call. Throttled calls are retried within the budget unless `retry_throttled`
+        is false (store writes: the caller decides, after re-checking its own guards)."""
         if not re.fullmatch(SHOP_PATTERN, shop):
             raise HTTPException(422, "Use the store's exact myshopify.com domain")
         headers = {"Accept": "application/json"}
@@ -103,6 +111,8 @@ class ShopifyClient:
                     if errors:
                         raise HTTPException(502, "Shopify query failed; no data was imported")
                     return result
+                if not retry_throttled:
+                    raise HTTPException(503, "Shopify throttled the request")
                 if attempt >= self.settings.shopify_max_retries:
                     raise HTTPException(503, "Shopify throttle retry budget exhausted")
                 delay = self.settings.shopify_retry_seconds * (2**attempt)

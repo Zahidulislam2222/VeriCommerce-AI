@@ -16,29 +16,22 @@ from .uploads import policy
 
 
 def dense_similarities(
-    engine: RetrievalEngine, passages: list[dict[str, Any]], query: str
-) -> dict[str, float]:
+    engine: RetrievalEngine,
+    passages: list[dict[str, Any]],
+    query: str,
+    db: Connection | None = None,
+    tenant_id: str | None = None,
+) -> dict[str, float] | None:
     """Cosine similarity of each passage to the query (passages above the configured floor only).
 
-    Passages without a current embedding are embedded in memory under the engine lock.
+    Uses the engine's bounded routine: one wait for the model and one deadline
+    (`embedding_query_timeout_seconds`), shared with search and recommendations. None means the
+    work did not finish in time. With `db`, newly computed passage vectors are stored.
     The caller checks that the dense model is available.
     """
-    with engine.lock:
-        missing = [
-            p
-            for p in passages
-            if p.get("embedding") is None or p.get("embedding_revision") != engine.settings.embedding_revision
-        ]
-        if missing:
-            vectors = list(
-                engine.model.embed(
-                    [p["text"] for p in missing], batch_size=engine.settings.embedding_batch_size
-                )
-            )
-            for passage, vector in zip(missing, vectors, strict=True):
-                passage["embedding"] = vector.tolist()
-                passage["embedding_revision"] = engine.settings.embedding_revision
-        query_vector = np.asarray(next(iter(engine.model.query_embed(query))), dtype=np.float32)
+    query_vector = engine.query_vector(db, tenant_id, passages, query)
+    if query_vector is None:
+        return None
     result = {}
     for passage in passages:
         similarity = float(np.dot(query_vector, np.asarray(passage["embedding"], dtype=np.float32)))
@@ -48,7 +41,11 @@ def dense_similarities(
 
 
 def rank_passages(
-    engine: RetrievalEngine, passages: list[dict[str, Any]], request: ContextInput
+    engine: RetrievalEngine,
+    passages: list[dict[str, Any]],
+    request: ContextInput,
+    db: Connection | None = None,
+    tenant_id: str | None = None,
 ) -> dict[str, Any]:
     configuration = policy(engine.settings)
     unavailable = request.method in {"dense", "hybrid", "rerank"} and engine.model is None
@@ -73,9 +70,17 @@ def rank_passages(
     lexical.sort(key=lambda item: (-item[1], item[0]))
     dense = []
     if request.method != "keyword" and passages and tokens:
-        dense = sorted(
-            dense_similarities(engine, passages, request.query).items(), key=lambda item: (-item[1], item[0])
-        )
+        similarities = dense_similarities(engine, passages, request.query, db, tenant_id)
+        if similarities is None:
+            # The model was busy past the request deadline: report it, never a silently weaker ranking.
+            return {
+                "method": request.method,
+                "available": False,
+                "results": [],
+                "reason": "deadline",
+                "retrieval": engine.status(),
+            }
+        dense = sorted(similarities.items(), key=lambda item: (-item[1], item[0]))
     if request.method == "keyword":
         ranking = lexical
     elif request.method == "dense":
@@ -121,7 +126,7 @@ def select_context(
     )
     query_tokens = set(re.findall(r"[a-z0-9_-]+", request.query.casefold()))
     passages = [p for identity in matching for p in current_passages(db, tenant_id, identity)]
-    response = rank_passages(engine, passages, request)
+    response = rank_passages(engine, passages, request, db, tenant_id)
     budget = min(request.budget_chars or engine.settings.context_max_chars, engine.settings.context_max_chars)
     selected: list[dict[str, Any]] = []
     excluded = []

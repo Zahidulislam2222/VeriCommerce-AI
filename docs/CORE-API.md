@@ -1,6 +1,6 @@
 # Evidence API
 
-API version **0.2.0**. As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. The dependency/security refresh does not change these route contracts. Release-specific deployment, recovery, live browser and hosted evidence are recorded in [release verification](RELEASE-VERIFICATION.md); earlier phase5 and permitted-store checks retain their dated scope.
+API version **0.3.0** (see the [change history](../CHANGELOG.md) for compatibility with 0.2.0). For the earlier 0.2.0 line: as verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. The dependency/security refresh does not change these route contracts. Release-specific deployment, recovery, live browser and hosted evidence are recorded in [release verification](RELEASE-VERIFICATION.md); earlier phase5 and permitted-store checks retain their dated scope.
 
 All routes use same-origin `/api`; the machine-readable schema is `/api/openapi.json`. Interactive Swagger assets are disabled to retain the self-hosted CSP. The application supports temporary isolated browser workspaces and persistent membership-based account workspaces.
 
@@ -52,7 +52,7 @@ const { products } = await response.json();
 | `GET /api/auth/account/export` | The account, its memberships, and every table's rows for each workspace it owns; sealed store tokens are excluded and file contents are listed by size (`content_bytes`) |
 | `DELETE /api/auth/account` | `{password,confirm:"DELETE"}`; refused while a shared workspace would lose its last owner |
 
-Passwords contain 12–128 characters and use salted scrypt hashes. Registration can be disabled, and is refused at startup when email delivery is not configured unless `VC_ACCOUNT_EMAIL_REQUIRED=false` (tests only). Owner and approval actions (`approve`, `manage_members`, `shopify`) require a second factor confirmed within the configured window when `VC_MFA_REQUIRED_PRIVILEGED` is on; a refusal is `403` with `X-MFA-Required: enrol` or `verify`. The last owner cannot be removed or demoted.
+Passwords contain 12–128 characters and use salted scrypt hashes. Registration can be disabled, and is refused at startup when email delivery is not configured unless `VC_ACCOUNT_EMAIL_REQUIRED=false` (tests and local development only). Owner and approval actions (`approve`, `manage_members`, `shopify`) require a second factor confirmed within the configured window when `VC_MFA_REQUIRED_PRIVILEGED` is on; a refusal is `403` with `X-MFA-Required: enrol` or `verify`. The last owner cannot be removed or demoted.
 
 Operations endpoints are not in the public schema and each accepts only its own bearer token: `GET /api/ops/status` (`VC_OPS_TOKEN_SHA256`), `POST /api/ops/backups` (`VC_OPS_BACKUP_TOKEN_SHA256`) and `GET /api/ops/erasures` (`VC_OPS_ERASURE_TOKEN_SHA256`). The server stores only SHA-256 digests, and the three must differ.
 
@@ -101,7 +101,7 @@ Answers return `{answer,abstained,method,citations,retrieval}`. Method is `extra
 
 Retrieval metadata reports method, model/revision and fallback status. Cached CPU embeddings rank lexical candidates; dense similarity alone cannot authorize an answer. A passage is eligible only when it covers at least `VC_LEXICAL_MIN_COVERAGE` of the question's content terms (each term or one of its maintained synonyms in `policy.json`). Missing optional cache yields explicit lexical fallback. Exact recognized SKU entities restrict eligible products before embedding, including child variants selected through their parent.
 
-`POST /api/context` accepts `{query,method,product_id?,sku?,color?,category?,budget_chars?}`. Methods are `keyword`, `dense`, `hybrid`, and deterministic `rerank`; unavailable model-dependent methods return `available:false`. Exact constraints apply before model exposure. The response contains ranked results and a context trace: selected/excluded passage IDs, budget/usage, eligible products, authority, snapshot hash, request constraints and cache key. This inspector is distinct from the legacy answer route.
+`POST /api/context` accepts `{query,method,product_id?,sku?,color?,category?,budget_chars?}`. Methods are `keyword`, `dense`, `hybrid`, and deterministic `rerank`; unavailable model-dependent methods return `available:false` (with `reason`; `deadline` when waiting for the shared embedding model and embedding the matching passages did not finish within `VC_EMBEDDING_QUERY_TIMEOUT_SECONDS`, the bound search, recommendations and benchmarks also use). Passage vectors computed before the deadline are stored, so a later request has less to do. Exact constraints apply before model exposure. The response contains ranked results and a context trace: selected/excluded passage IDs, budget/usage, eligible products, authority, snapshot hash, request constraints and cache key. This inspector is distinct from the legacy answer route.
 
 `POST /api/snapshot {"product_id":"forma-one"}` returns a versioned hash and exact current citations; an empty object snapshots all current workspace evidence. `GET /api/capabilities` reports upload limits/formats, retrieval methods/context budget and frozen benchmark metadata.
 
@@ -146,7 +146,7 @@ The additive review API exposes `GET /api/intelligence/{product_id}` for normali
 
 `POST /api/image-reviews {upload_id,purpose,observation,alt,function?}` records visual observations separately from verified attributes. Decorative images require empty alt; informative/functional images require alt; functional images also require an action/destination. `POST /api/image-reviews/{id}/approve {}` rechecks the current image and records the reviewer. These controls support review; they do not establish accessibility certification.
 
-`GET /api/benchmark-dataset` returns the frozen synthetic catalog/questions/images with separate review states. `POST /api/benchmark-reviews {dataset_hash,question_ids,image_ids,decision,notes}` records exact item decisions (`approved` or `needs_changes`). `POST /api/benchmarks {}` runs the64-question test split across available methods; `GET /api/benchmarks` returns persisted reports. See [evaluation limitations](DATA-MODELS-EVALUATION.md).
+`GET /api/benchmark-dataset` returns the frozen synthetic catalog/questions/images with separate review states. `POST /api/benchmark-reviews {dataset_hash,question_ids,image_ids,decision,notes}` records exact item decisions (`approved` or `needs_changes`). `POST /api/benchmarks {}` runs the 64-question test split across available methods; a model method that cannot finish a question within the embedding deadline is reported with `available:false` and `reason:"deadline"` instead of partial scores, and methods not finished when the whole-run budget (`VC_BENCHMARK_MAX_SECONDS`) ends are reported with `reason:"run_budget"`; a shortened run is still stored and counts toward the workspace's benchmark quota; `GET /api/benchmarks` returns persisted reports. See [evaluation limitations](DATA-MODELS-EVALUATION.md).
 
 ## Read-only Shopify connector
 
@@ -179,7 +179,7 @@ Off unless `VC_PUBLISHING_ENABLED=true`. Writes go to one allowlisted developmen
 | `POST /api/publishing/{id}/confirm` | `{binding}`; same approver, before expiry, draft and evidence unchanged, not paused, and the draft differs from the store's visible text; commits the publication and its job together; optional `Idempotency-Key` |
 | `POST /api/publishing/{id}/cancel` | `{}`; only before sending |
 | `POST /api/publishing/{id}/reverse` | `{}`; from `succeeded`, `reversal_failed` or `reversal_conflict`; restores the earlier description only if the store still shows exactly what was written |
-| `POST /api/ops/publishing` | `{paused}`; operator kill switch, its own bearer token; the worker checks it immediately before every send |
+| `POST /api/ops/publishing` | `{paused}`; operator kill switch, its own bearer token; the worker checks it when a job starts and again in the commit before the write request (a request already sent is not recalled) |
 
 Shopify's `productUpdate` has no idempotency key or compare-and-swap (shopify.dev, read 2026-12-11), so the worker reads the live value before writing and compares it exactly (a changed value, including a markup-only edit such as an added image, ends as `conflict`, nothing written), records that a write is being attempted in its own commit, writes once, and reports `succeeded` only after reading the result back. After a timeout it reads first: already applied → `succeeded`; untouched → resend; otherwise `conflict`. "Nothing was sent" (`failed`, or for a reversal a return to the status it started from) is reported only when no write was attempted in the job; once one may have been, every refusal, credential error or exhausted retry ends `unknown` (`reversal_failed` for a reversal). A refused token is dropped and the job retried with a fresh one; a missing scope fails at once. A job that dies on its last attempt is settled by the same rule. A residual race remains between the read and the write; a merchant edit in that window is detected on read-back and reported, not prevented. Statuses: `preview`, `queued`, `sending`, `succeeded`, `failed`, `conflict`, `cancelled`, `unknown`, `reverse_queued`, `reversing`, `reversed`, `reversal_conflict`, `reversal_failed`.
 
@@ -189,7 +189,7 @@ Shopify's `productUpdate` has no idempotency key or compare-and-swap (shopify.de
 
 ## Recommendations (Phase 8)
 
-`POST /api/recommendations` (read capability) ranks the workspace's own products for a shopper-style request, using only current evidence. It is off unless `VC_RECOMMENDATIONS_ENABLED=true` (otherwise `503`), writes nothing, and is separate from answers and publishing.
+`POST /api/recommendations` (read capability) ranks the workspace's own products for a shopper-style request, using only current evidence. It is off unless `VC_RECOMMENDATIONS_ENABLED=true` (otherwise `503`), changes no catalog or evidence data (it counts the request against its own rate limit and stores passage vectors it computes), and is separate from answers and publishing.
 
 Request body (unknown fields are refused):
 

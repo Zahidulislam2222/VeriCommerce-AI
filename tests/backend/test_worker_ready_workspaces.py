@@ -173,3 +173,19 @@ def test_the_function_is_closed_to_public_and_checks_its_owner(settings: Any) ->
         row[1] is True and any("search_path=public" in item for item in row[2]), "definer with a fixed path"
     )
     expect(row[3] is True, "its owner can see every workspace (the function refuses to run otherwise)")
+    # Hand the function to an owner without row-security bypass, inside a transaction that is rolled
+    # back: it must refuse instead of returning an empty (RLS-filtered) "no work" answer.
+    with psycopg.connect(admin) as db:
+        try:
+            db.execute("CREATE ROLE vc_worker_probe_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
+            db.execute("ALTER FUNCTION worker_ready_tenants(integer,integer) OWNER TO vc_worker_probe_owner")
+            refused = False
+            try:
+                db.execute("SAVEPOINT probe")
+                db.execute("SELECT * FROM worker_ready_tenants(1, 1)")
+            except psycopg.errors.RaiseException as exc:
+                refused = "must bypass row security" in str(exc)
+                db.execute("ROLLBACK TO SAVEPOINT probe")
+            expect(refused, "an owner that cannot see every workspace is refused")
+        finally:
+            db.rollback()

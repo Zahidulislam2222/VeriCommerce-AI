@@ -246,3 +246,37 @@ def test_recommendations_have_their_own_request_budget(settings: Any) -> None:
         codes = [ask(client, query="battery").status_code for _ in range(3)]
         expect(codes == [200, 200, 429], str(codes))
         expect(client.get("/api/products").status_code == 200, "other requests are unaffected")
+
+
+def test_a_second_request_is_not_queued_behind_the_first_ones_model_wait(settings: Any) -> None:
+    """Review finding: the rate-limit row stayed locked while the first request waited for the model,
+    so a second request from the same workspace hit the database lock timeout and got a 503."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from vericommerce_core.main import create_app
+
+    configured = settings.model_copy(
+        update={
+            "recommendations_enabled": True,
+            "embedding_query_timeout_seconds": 1.5,
+            "db_lock_timeout_ms": 300,
+        }
+    )
+    with TestClient(
+        create_app(configured), base_url="https://testserver", headers={"Origin": "https://testserver"}
+    ) as client:
+        client.post("/api/session", json={})
+        engine = client.app.state.engine  # type: ignore[attr-defined]
+        engine.model = StubModel()
+        engine.lock.acquire()  # the model is busy for longer than the database lock timeout
+        try:
+            with ThreadPoolExecutor(2) as pool:
+                first = pool.submit(client.post, "/api/recommendations", json={"query": "battery life"})
+                time.sleep(0.2)
+                second = pool.submit(client.post, "/api/recommendations", json={"query": "battery life"})
+                codes = [first.result().status_code, second.result().status_code]
+        finally:
+            engine.lock.release()
+            engine.model = None
+    expect(codes == [200, 200], f"both answered (by keyword after the deadline), got {codes}")

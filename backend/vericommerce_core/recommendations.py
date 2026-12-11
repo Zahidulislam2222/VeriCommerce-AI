@@ -1,10 +1,11 @@
 """Content-based product recommendations over the workspace's own current evidence (Phase 8).
 
-Read-only and off unless `VC_RECOMMENDATIONS_ENABLED=true`. Relevance comes only from current
-passages (deleted sources and retired products are excluded by `current_passages`), so every
-explanation cites evidence that exists now; a product with no matching current evidence is not
-recommended. Hard constraints filter; maximal marginal relevance (MMR) adds diversity.
-Nothing here writes, and nothing reaches the publishing path or default assistance.
+Off unless `VC_RECOMMENDATIONS_ENABLED=true`. It changes no catalog or evidence data; it only counts
+the request against its own rate limit and stores passage vectors it had to compute. Relevance comes
+only from current passages (deleted sources and retired products are excluded by
+`current_passages`), so every explanation cites evidence that exists now; a product with no matching
+current evidence is not recommended. Hard constraints filter; maximal marginal relevance (MMR) adds
+diversity. Nothing here reaches the publishing path or default assistance.
 """
 
 from __future__ import annotations
@@ -184,8 +185,11 @@ def recommendations(body: RecommendationInput, request: Request, tenant_id: Read
     if not settings.recommendations_enabled:
         raise HTTPException(503, "Recommendations are not enabled on this server")
     with transaction(settings, tenant_id) as db:
-        # Its own budget: ranking a whole catalog costs more than an ordinary read.
+        # Its own budget: ranking a whole catalog costs more than an ordinary read. Counted and
+        # committed on its own, so the counter's row lock is not held during ranking and a second
+        # request from the same workspace is not queued behind the first one's embedding work.
         rate_limit(
             db, "recommendations:" + tenant_id, "recommendations", settings.recommendation_requests_per_minute
         )
+    with transaction(settings, tenant_id) as db:
         return recommend(db, tenant_id, body, request.app.state.engine, settings)

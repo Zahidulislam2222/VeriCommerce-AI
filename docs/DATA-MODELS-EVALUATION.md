@@ -34,7 +34,7 @@ The permitted development store's real initial sync produced 61 product records:
 
 These are release facts, not hardcoded application defaults; settings own the identifiers. Check the pinned revision's license files when redistributing weights. Preserve upstream notices and verify conversion provenance. [Base model card](https://huggingface.co/BAAI/bge-small-en-v1.5), [ONNX conversion](https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q).
 
-No model fine-tuning, preference optimization, reinforcement learning or learned recommendation experiment is claimed. Answers quote sources; description/FAQ drafts use deterministic evidence templates. The candidate reranker is deterministic label/text coverage, not a learned cross-encoder. Product/ProductGroup JSON-LD is generated in code with current provenance, and absent/conflicting authoritative offer fields block output.
+The served product uses no fine-tuned model. Fine-tuning and preference experiments run in [`lab/`](../lab/README.md) on generated data and are published unpromoted in the model registry with their limits; no reinforcement learning or learned recommendation model is claimed. Answers quote sources; description/FAQ drafts use deterministic evidence templates. The candidate reranker is deterministic label/text coverage, not a learned cross-encoder. Product/ProductGroup JSON-LD is generated in code with current provenance, and absent/conflicting authoritative offer fields block output.
 
 ## What the current evaluations establish
 

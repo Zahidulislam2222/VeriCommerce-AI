@@ -2,6 +2,48 @@
 
 Dates describe recorded engineering work. Deployment and publication claims require the linked evidence; future roadmap items are not completed features.
 
+## 0.3.0 — 2026-12-11
+
+Source release for phases 6–10 of the [build plan](docs/BUILD-PLAN.md). What is deployed, and what was verified where, is in the README's current-release paragraph and [release readiness](docs/RELEASE-READINESS.md); this entry describes the source.
+
+### Added
+
+- **Account protection and data rights (resumption gate).** Email verification and password recovery by single-use token, authenticator second factor with recovery codes for privileged roles, account export and deletion with an erasure log that is reapplied after a restore, duplicate-safe writes through `Idempotency-Key`, and an operations status endpoint.
+- **Guarded publishing (Phase 6), off by default.** An approved draft's description can be written to one allowlisted development store: exact before/after preview bound to the approver, second-factor confirmation, one in-flight change per product, read-first send, read-back before reporting success, reversal, and an operator kill switch that is re-read in the commit before the write. A throttled write is sent once per attempt. Tested against a fake store only; no real-store write has run.
+- **Model lab and registry (Phase 7).** Five local-CPU experiments on generated data with dataset and model cards, a 96-task challenge set and a documented promotion rule. `GET /api/model-registry` serves the hash-checked record. One adapter is eligible for review; no trained model is served.
+- **Recommendations (Phase 8), off by default.** `POST /api/recommendations` ranks a workspace's own products from current evidence with keyword or bounded hybrid scoring and its own rate limit.
+- **Operations (Phase 9).** The worker selects only workspaces with work to do (migration 009); a scheduled encrypted off-server backup with a restore rehearsal; measured query plans, failure drills and a build-PC workload profile ([capacity and cost](docs/SCALABILITY-AND-COST.md)).
+- **Handover (Phase 10).** [Setup](docs/SETUP.md) was followed from a clean clone by a reader with no other context, and the gaps it found were fixed.
+
+### Changed
+
+- Every request path that waits for the embedding model now has a deadline (`VC_EMBEDDING_QUERY_TIMEOUT_SECONDS`): search, answers, recommendations, context and benchmarks. Benchmarks also have a whole-run budget (`VC_BENCHMARK_MAX_SECONDS`, 40 s by default).
+
+### Compatibility
+
+Upgrading from 0.2.0 (release `20261018-public-refresh-02`):
+
+| Area | Change | Action needed |
+|---|---|---|
+| Existing routes | No route was removed or renamed and no required request field was added. | None. |
+| `POST /api/context`, benchmark reports | A result may now carry `available: false` with a `reason` (`model_unavailable`, `deadline` or `run_budget`) and empty `results` instead of waiting for the model. | None: the field is additive and `available: false` itself is unchanged from 0.2.0. |
+| Publishing writes | A write Shopify throttles now ends that attempt instead of being resent in place. The next attempt reads the store first; if publishing was paused meanwhile the publication ends as `unknown`. | None; outcomes are read from `GET /api/publishing`. |
+| New routes | `/api/publishing*`, `/api/ops/publishing`, `/api/model-registry`, `/api/recommendations`, account verification, recovery, second-factor, export and deletion routes. | Publishing and recommendations answer `503` until their flags are set. |
+| Settings | New optional variables, all with defaults, are listed in `backend/.env.example`. Startup now refuses a configuration where `VC_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` is not longer than `VC_BENCHMARK_MAX_SECONDS` plus `VC_EMBEDDING_QUERY_TIMEOUT_SECONDS`. | The defaults (60 s against 45 s) pass. Check any override of these three before upgrading. |
+| Accounts | Accounts created before email verification existed are not treated as verified; each confirms its address once when email is enabled. | Configure the mail settings before requiring verification. |
+
+### Migrations
+
+All three are additive: no column or table is dropped and no existing row is rewritten. Each runs in one transaction behind an advisory lock and rolls back completely if it cannot take its locks within `VC_DB_LOCK_TIMEOUT_MS` ([operations](docs/OPERATIONS.md#schema-migrations)).
+
+| Migration | Adds | Note for a populated database |
+|---|---|---|
+| 007 operational baseline | Indexes on audit events, rate limits, memberships and sessions; closed status sets on the Shopify tables; backup and heartbeat records; `ops_job_summary()`; email tokens, second-factor records, the erasure log and idempotency keys; two nullable columns on accounts and sessions. | The status constraints validate existing rows; a row with an unknown status stops the migration with nothing applied. |
+| 008 guarded publishing | Publishing targets, publications and operator flags, with forced row-level security on the tenant tables; two more job kinds. | Replaces the job-kind check constraint; existing kinds stay valid. |
+| 009 worker-ready workspaces | A partial index on queued and running jobs and `worker_ready_tenants()`. | The index build blocks job inserts and updates while it runs. |
+
+The upgrade from 001–007 to 001–009 was rehearsed on a restored copy of the newest encrypted backup, and the live database has run 001–009 since release `20261211-phase9-01`, so this version applies no further migration there. Running 0.2.0 application code against the 009 schema has not been rehearsed.
+
 ## 2026-10-18 — cryptographic dependency and public release refresh
 
 Release `20261018-public-refresh-02` is live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.

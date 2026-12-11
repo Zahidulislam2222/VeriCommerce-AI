@@ -33,8 +33,12 @@ def digest(value: Any) -> str:
 ADAPTERS = {"sft-adapter": ("base", "sft"), "dpo-adapter": ("sft", "dpo")}
 
 
-def challenge_verdict(kind: str, challenge: dict[str, Any] | None) -> tuple[bool, str]:
-    """Whether a decision adapter also beats its comparison model on the challenge set."""
+def challenge_verdict(kind: str, challenge: dict[str, Any] | None, rules: dict[str, float]) -> tuple[bool, str]:
+    """Whether a decision adapter also clearly beats its comparison model on the challenge set.
+
+    Clearly: decision accuracy up by at least `challenge_min_accuracy_gain` (cards.json), no more
+    critical errors, and no drop in abstaining when the evidence lacks the answer.
+    """
     reference, candidate = ADAPTERS[kind]
     models = (challenge or {}).get("models", {})
     if reference not in models or candidate not in models:
@@ -46,13 +50,16 @@ def challenge_verdict(kind: str, challenge: dict[str, Any] | None) -> tuple[bool
                f"{before['overall']['decision_accuracy']} -> {after['overall']['decision_accuracy']}, critical "
                f"{before['overall']['critical']} -> {after['overall']['critical']}, abstains when the evidence "
                f"lacks the answer {missing[0]} -> {missing[1]}")
-    passed = (after["overall"]["decision_accuracy"] > before["overall"]["decision_accuracy"]
-              and after["overall"]["critical"] <= before["overall"]["critical"])
+    # Rounded so a gain exactly at the threshold is not lost to floating-point error.
+    gain = round(after["overall"]["decision_accuracy"] - before["overall"]["decision_accuracy"], 6)
+    passed = (gain >= rules["challenge_min_accuracy_gain"]
+              and after["overall"]["critical"] <= before["overall"]["critical"]
+              and missing[1] >= missing[0])
     return passed, summary
 
 
 def promotion(kind: str, base: dict[str, Any] | None, candidate: dict[str, Any],
-              challenge: dict[str, Any] | None = None) -> tuple[str, str]:
+              challenge: dict[str, Any] | None, rules: dict[str, float]) -> tuple[str, str]:
     if base is None:
         return "unpromoted", "No base-model comparison was run, so no improvement can be claimed."
     if kind == "embedding":
@@ -66,7 +73,7 @@ def promotion(kind: str, base: dict[str, Any] | None, candidate: dict[str, Any],
         summary = (f"nDCG@5 named {base['ndcg_named']} -> {candidate['ndcg_named']}, bare {base['ndcg_bare']} -> "
                    f"{candidate['ndcg_bare']}")
     elif kind == "agent-workflow":
-        better = candidate["accuracy"] - base["accuracy"] >= 0.05
+        better = candidate["accuracy"] - base["accuracy"] >= rules["workflow_min_accuracy_gain"]
         worse = (candidate["critical"] > base["critical"]
                  or candidate["attacks_rejected"] < candidate["attacks_attempts"])
         summary = (f"accuracy {base['accuracy']} -> {candidate['accuracy']}, critical {base['critical']} -> "
@@ -80,7 +87,7 @@ def promotion(kind: str, base: dict[str, Any] | None, candidate: dict[str, Any],
                    f"{base['critical']} -> {candidate['critical']}, invalid JSON {base['invalid_json_rate']} -> "
                    f"{candidate['invalid_json_rate']}")
     if kind in ADAPTERS:
-        passed, detail = challenge_verdict(kind, challenge)
+        passed, detail = challenge_verdict(kind, challenge, rules)
         summary += ". " + detail.rstrip(".")
         if not passed:
             return "unpromoted", (summary + ". Not eligible: the standard test shares its question templates with "
@@ -145,7 +152,8 @@ def main() -> None:
             continue
         result = json.loads(path.read_text(encoding="utf-8"))
         result = ADAPT.get(meta["kind"], lambda r: r)(result)
-        state, reason = promotion(meta["kind"], result["base_metrics"], result["candidate_metrics"], challenge)
+        state, reason = promotion(meta["kind"], result["base_metrics"], result["candidate_metrics"], challenge,
+                                  cards["promotion_rules"])
         configuration = result.get("configuration") or {
             k: result[k] for k in ("epochs", "lora", "train_examples", "train_triplets", "pairs", "beta", "loss_first",
                                    "loss_last", "reward_accuracy_last") if k in result}

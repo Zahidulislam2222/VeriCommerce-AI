@@ -462,10 +462,14 @@ test('contract publishing shows the exact change, confirms its binding and repor
   await expect(page.locator('.phase-diff b')).toHaveCount(0);
   await expect(page.getByText('Lamp manual · v2 · 3')).toBeVisible();
   await expect(page.getByRole('timer')).toContainText('Confirm within');
+  const previewScan = (await new AxeBuilder({ page }).analyze()).violations.filter((item) => ['critical', 'serious'].includes(item.impact || ''));
+  expect(previewScan, 'publishing preview').toEqual([]);
   await page.getByRole('button', { name: 'Publish this exact change' }).click();
   expect(confirms).toEqual([{ binding: 'b'.repeat(64) }]);
   await expect(page.getByRole('alert').filter({ hasText: 'store value changed' })).toBeVisible();
   await expect(page.getByText('Stopped: store changed')).toBeVisible();
+  const resultScan = (await new AxeBuilder({ page }).analyze()).violations.filter((item) => ['critical', 'serious'].includes(item.impact || ''));
+  expect(resultScan, 'publishing conflict result').toEqual([]);
 });
 
 test('contract publishing is closed to temporary browser workspaces', async ({ page }) => {

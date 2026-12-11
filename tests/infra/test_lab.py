@@ -7,6 +7,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -190,7 +191,12 @@ def test_dpo_pairs_reject_exactly_the_critical_error() -> None:
 
 
 def test_registry_promotion_is_computed_never_asserted() -> None:
-    from publish_registry import promotion
+    from publish_registry import promotion as decide
+
+    rules = json.loads((LAB / "cards.json").read_text(encoding="utf-8"))["promotion_rules"]
+
+    def promotion(kind: str, base: Any, candidate: Any, challenge: Any = None) -> tuple[str, str]:
+        return decide(kind, base, candidate, challenge, rules)
 
     base = {"mrr_at_10": 0.9, "recall_at_1": 0.8, "recall_at_5": 1.0}
     expect(
@@ -221,10 +227,26 @@ def test_registry_promotion_is_computed_never_asserted() -> None:
     expect(
         state == "unpromoted" and "Challenge set not scored" in reason, "no challenge result: not eligible"
     )
+    threshold = rules["challenge_min_accuracy_gain"]
+    at_threshold = {"models": {"base": scored(0.1, 30, 0.0), "sft": scored(0.1 + threshold, 30, 0.0)}}
+    expect(
+        promotion("sft-adapter", sft, better, at_threshold)[0] == "eligible_for_review",
+        "a gain exactly at the threshold counts despite floating-point error",
+    )
+    just_under = {"models": {"base": scored(0.1, 30, 0.0), "sft": scored(0.1 + threshold - 0.001, 30, 0.0)}}
+    expect(promotion("sft-adapter", sft, better, just_under)[0] == "unpromoted", "below the threshold")
     memorised = {"models": {"base": scored(0.2, 30, 0.0), "sft": scored(0.4, 36, 0.0)}}
     state, reason = promotion("sft-adapter", sft, better, memorised)
     expect(
         state == "unpromoted" and "0.0 -> 0.0" in reason, "a template memoriser is not eligible: " + reason
+    )
+    marginal = {"models": {"base": scored(0.2, 30, 0.0), "sft": scored(0.21, 30, 0.0)}}
+    state, reason = promotion("sft-adapter", sft, better, marginal)
+    expect(state == "unpromoted", "a gain below the configured minimum is not a clear gain: " + reason)
+    less_careful = {"models": {"base": scored(0.2, 30, 0.5), "sft": scored(0.8, 2, 0.4)}}
+    expect(
+        promotion("sft-adapter", sft, better, less_careful)[0] == "unpromoted",
+        "abstaining less often when the evidence lacks the answer blocks eligibility",
     )
     expect(
         promotion("dpo-adapter", sft, better, good)[0] == "unpromoted",

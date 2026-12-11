@@ -4,7 +4,7 @@ Use a clean local checkout and a dedicated development database. Never point mig
 
 ## Prerequisites
 
-Use Node.js supported by the pinned Vite dependency, npm, CPython 3.12 on Linux x86_64 for the supplied backend hash lock, and PostgreSQL 17. Dependency locks and the runtime image are authoritative for a release. Other Python versions/platforms require a separately resolved and verified lock; do not assume the supplied wheel hashes are portable. Docker/Compose are optional for local source execution and required for container deployment. Browser checks use installed Chrome through Playwright. [Vite requirements](https://vite.dev/guide/), [FastAPI execution](https://fastapi.tiangolo.com/deployment/manually/).
+Use Node.js supported by the pinned Vite dependency, npm, CPython 3.12 on Linux x86_64 for the supplied backend hash lock (on Windows, run the backend in WSL2 Ubuntu; on Ubuntu also install `python3.12-venv`), and PostgreSQL 17. Dependency locks and the runtime image are authoritative for a release. Other Python versions/platforms require a separately resolved and verified lock; do not assume the supplied wheel hashes are portable. Docker/Compose are optional for local source execution and required for container deployment. Browser checks use installed Chrome through Playwright. [Vite requirements](https://vite.dev/guide/), [FastAPI execution](https://fastapi.tiangolo.com/deployment/manually/).
 
 ## Frontend
 
@@ -18,15 +18,26 @@ Only public flags belong in `VITE_` variables. `DEV_API_TARGET` selects the deve
 
 ## PostgreSQL and protected settings
 
-Create a dedicated empty database through your PostgreSQL administrator tool. Migration creates/configures the restricted runtime role from its DSN and applies hash-verified SQL migrations. It refuses the same administrator/runtime role and does not create the database itself.
+Create a dedicated empty database through your PostgreSQL administrator tool. With Docker, the image CI uses (PostgreSQL 17, pinned by digest in `infra/core/.env.example`) on a loopback port works; generate the password, do not reuse one:
+
+```sh
+(umask 077; printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > ~/.vc-dev-pg.env)  # keep it
+docker run -d --name vc-dev-pg -p 127.0.0.1:55432:5432 --env-file ~/.vc-dev-pg.env \
+  postgres@sha256:3645570cccdfa447589da9f57dd740faa29b30938e861289a5574b6ca6b03826
+docker exec vc-dev-pg psql -U postgres -c "CREATE DATABASE vericommerce_dev"
+```
+
+The password stays in that file (readable only by you) and out of process arguments; copy it into the administrator URL in your protected settings file, never onto a command line.
+
+ Migration creates/configures the restricted runtime role from its DSN and applies hash-verified SQL migrations. It refuses the same administrator/runtime role and does not create the database itself.
 
 Copy `backend/.env.example` to an ignored protected settings file. Populate `VC_DATABASE_URL` and `VC_MIGRATION_DATABASE_URL` privately; never paste them into shell history. Set `VC_SETTINGS_FILE` through your process environment. Deployment uses separate runtime and migration secret files.
 
-For local HTTP only, set `VC_COOKIE_SECURE=false` in protected settings. Keep it true for HTTPS deployment. Set `VC_ALLOWED_ORIGINS` to the exact local frontend origin; do not use wildcard origins.
+A copied example is refused at startup until account email and second-factor keys are configured. For local development only, set `VC_ACCOUNT_EMAIL_REQUIRED=false` and `VC_MFA_REQUIRED_PRIVILEGED=false`, or generate a second-factor key with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and store it as `VC_MFA_ENCRYPTION_KEY`. For local HTTP only, set `VC_COOKIE_SECURE=false` in protected settings. Keep it true for HTTPS deployment. Set `VC_ALLOWED_ORIGINS` to the exact local frontend origin; do not use wildcard origins.
 
 ## API and worker
 
-From `backend/`, create/activate a virtual environment, then:
+From the repository root, create a virtual environment at `.venv` (ignored there, and outside the lint scope; a venv inside `backend/` is also ignored), activate it, change to `backend/`, then:
 
 ```sh
 python -m pip install --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r build-requirements.lock
@@ -84,11 +95,18 @@ python -m pytest
 python -m bandit -r vericommerce_core
 ```
 
-Backend integration tests require protected `VC_TEST_ADMIN_DATABASE_URL` and `VC_TEST_DATABASE_URL` values pointing to a dedicated database with the `_test` suffix. The fixture drops/recreates its public schema; never use a valuable database. The CPU integration case also requires an explicitly prewarmed `VC_TEST_EMBEDDING_CACHE_DIR`. Install `.github/ci-requirements.txt` for the safe JUnit helper and pinned advisory auditor when running `tests/infra/` too. Inspect the tests first. Missing database, model, Chrome or security tools are missing gates, not passes. Follow [deployment](DEPLOYMENT-CI.md) for security scans and independent review.
+Backend integration tests read only environment variables (no settings file). They require protected `VC_TEST_ADMIN_DATABASE_URL` and `VC_TEST_DATABASE_URL` values pointing to a dedicated database with the `_test` suffix. The admin role must be able to create databases and roles, own schema `public` and bypass row security: the container's `postgres` superuser above qualifies, a role with only BYPASSRLS does not. The runtime URL must name a different, non-admin role. Neither the `_test` database nor the runtime role needs to exist: the fixture creates the database through the `postgres` maintenance database and the migration creates the role with the URL's password. For example (placeholder passwords):
+
+```sh
+export VC_TEST_ADMIN_DATABASE_URL="postgresql://postgres:<admin-password>@127.0.0.1:55432/vericommerce_test"
+export VC_TEST_DATABASE_URL="postgresql://core_app:<new-runtime-password>@127.0.0.1:55432/vericommerce_test"
+```
+
+From `backend/`, test paths take a `../tests/backend/` prefix. CI lints with `npm run lint -- --max-warnings 0`; the production build's warning about a chunk over 500 kB is expected. The fixture drops/recreates its public schema; never use a valuable database. The CPU integration case also requires an explicitly prewarmed `VC_TEST_EMBEDDING_CACHE_DIR`. Install `.github/ci-requirements.txt` for the safe JUnit helper and pinned advisory auditor when running `tests/infra/` too. Inspect the tests first. Missing database, model, Chrome or security tools are missing gates, not passes. Follow [deployment](DEPLOYMENT-CI.md) for security scans and independent review.
 
 ### Full repository test suite
 
-The copied `backend/.env.example` uses paths relative to `backend/`. Infrastructure adapter tests also resolve repository-relative files. Run the complete suite from the repository root with all eight maintained backend-data paths rebased; neither an unmodified root invocation nor moving the full suite into `backend/` supplies both sets of paths correctly.
+The copied `backend/.env.example` uses paths relative to `backend/`. Infrastructure adapter tests also resolve repository-relative files. Run the complete suite from the repository root with all ten maintained backend-data paths rebased (only needed when the copied example file is loaded; the typed defaults are already absolute); neither an unmodified root invocation nor moving the full suite into `backend/` supplies both sets of paths correctly.
 
 With the development environment activated and the protected test database/cache settings configured, run from the repository root in a POSIX shell:
 
@@ -102,10 +120,11 @@ export VC_BENCHMARK_PATH="$PWD/backend/data/benchmark.json"
 export VC_BENCHMARK_AGENT_REVIEW_PATH="$PWD/backend/data/benchmark-agent-review.json"
 export VC_MODEL_REGISTRY_PATH="$PWD/backend/data/model_registry.json"
 export VC_SHOPIFY_QUERY_PATH="$PWD/backend/data/shopify_graphql.json"
+export VC_EMAIL_TEMPLATES_PATH="$PWD/backend/data/email.json"
 python -m pytest -q tests/backend tests/infra
 ```
 
-These exports override the copied relative data paths for that shell. A protected test settings file can instead contain the same eight absolute paths. Keep the database URLs and model-cache location private and point them to the dedicated test environment. The shorter backend-directory commands above cover that component, not all infrastructure tests. Install the reviewed production hash lock and development tools together; a passing suite in a different installed dependency environment is not package-identical release evidence.
+These exports override the copied relative data paths for that shell. A protected test settings file can instead contain the same ten absolute paths. Keep the database URLs and model-cache location private and point them to the dedicated test environment. The shorter backend-directory commands above cover that component, not all infrastructure tests. Install the reviewed production hash lock and development tools together; a passing suite in a different installed dependency environment is not package-identical release evidence.
 
 ### Runtime advisory gate
 

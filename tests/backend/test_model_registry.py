@@ -106,6 +106,11 @@ def test_a_corrupted_registry_is_refused_over_http_without_leaking_details(
     missing = make_client(settings, model_registry_path=tmp_path / "absent.json")
     register_owner(missing)
     expect(missing.get("/api/model-registry").status_code == 503, "a missing file is refused the same way")
+    for name, text in (("array.json", "[]"), ("broken.json", "{")):
+        (tmp_path / name).write_text(text, encoding="utf-8")
+        other = make_client(settings, model_registry_path=tmp_path / name)
+        register_owner(other)
+        expect(other.get("/api/model-registry").status_code == 503, name + " is refused, not a server error")
 
 
 def test_valid_registry_with_an_eligible_experiment_loads(settings: Any, tmp_path: Path) -> None:

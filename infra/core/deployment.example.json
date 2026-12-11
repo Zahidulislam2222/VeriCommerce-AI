@@ -22,7 +22,7 @@
   "proxy_read_seconds": 60,
   "expected_static_release": "example-frontend-01",
   "environment": {
-    "API_VERSION": "0.2.0",
+    "API_VERSION": "0.3.0",
     "ALLOWED_ORIGINS": "[\"https://commerce.example.test\"]",
     "EMBEDDING_ENABLED": "false",
     "EMBEDDING_MODEL": "REPLACE_WITH_VERIFIED_PUBLIC_MODEL",
