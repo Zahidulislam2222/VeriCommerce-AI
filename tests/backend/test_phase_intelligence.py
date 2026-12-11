@@ -368,3 +368,55 @@ def test_benchmark_reports_a_busy_model_per_method_instead_of_waiting(settings: 
         report = results[method]
         assert report["available"] is False and report["reason"] == "deadline", report
         assert report["recall_at_10"] is None and report["latency_ms_p50"] is None, report
+
+
+def test_benchmark_stops_at_its_whole_run_budget(settings: Any) -> None:
+    """Each model wait is bounded, so the whole run needs its own budget (it ranks inside one transaction)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import numpy as np
+    from fastapi.testclient import TestClient
+    from vericommerce_core.main import create_app
+
+    class SlowModel:
+        def embed(self, texts: list[str], batch_size: int = 0) -> Any:
+            import time
+
+            time.sleep(0.2)
+            return [np.array([1.0, 0.0], dtype=np.float32) for _ in texts]
+
+        def query_embed(self, query: str) -> Any:
+            return iter([np.array([1.0, 0.0], dtype=np.float32)])
+
+    configured = settings.model_copy(update={"benchmark_max_seconds": 1.0})
+    with TestClient(
+        create_app(configured), base_url="https://testserver", headers={"Origin": "https://testserver"}
+    ) as client:
+        client.post("/api/session", json={})
+        engine = client.app.state.engine  # type: ignore[attr-defined]
+        engine.model = SlowModel()
+        try:
+            with ThreadPoolExecutor(1) as pool:
+                response = pool.submit(client.post, "/api/benchmarks", json={}).result(timeout=30)
+        finally:
+            engine.model = None
+    assert response.status_code == 200, response.text
+    reasons = {r["method"]: r.get("reason") for r in response.json()["benchmark"]["results"]}
+    assert "run_budget" in reasons.values(), reasons
+    assert all(
+        r["recall_at_10"] is None for r in response.json()["benchmark"]["results"] if r.get("reason")
+    ), reasons
+
+
+def test_settings_refuse_a_benchmark_budget_longer_than_the_idle_timeout(settings: Any) -> None:
+    from pydantic import ValidationError
+    from vericommerce_core.settings import Settings
+
+    values = settings.model_dump()
+    values.update(benchmark_max_seconds=300, db_idle_in_transaction_timeout_ms=60000)
+    try:
+        Settings.model_validate(values)
+    except ValidationError as exc:
+        assert "benchmark budget" in str(exc)
+    else:
+        raise AssertionError("a budget the idle timeout would cut off is refused")

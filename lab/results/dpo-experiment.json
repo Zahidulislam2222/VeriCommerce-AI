@@ -1,0 +1,98 @@
+{
+  "experiment": "dpo-on-sft-adapter",
+  "base": {
+    "repository": "Qwen/Qwen2.5-0.5B-Instruct",
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "licence": "apache-2.0"
+  },
+  "seed": 20261211,
+  "epochs": 1,
+  "pairs": 160,
+  "beta": 0.1,
+  "tool": "live_catalog_lookup",
+  "lora": {
+    "r": 8,
+    "alpha": 16,
+    "dropout": 0.05,
+    "targets": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj"
+    ]
+  },
+  "train_seconds": 3198.3,
+  "environment": {
+    "python": "3.12.3",
+    "machine": "x86_64",
+    "cpu_threads": 4,
+    "torch": "2.15.0+cpu",
+    "cuda": false
+  },
+  "loss_first": [
+    0.6376592636108398
+  ],
+  "loss_last": [
+    0.1654764175415039
+  ],
+  "reward_accuracy_last": [
+    1.0
+  ],
+  "evaluation_split": "decisions-test (held-out families)",
+  "base_metrics": {
+    "total": 156,
+    "invalid_json": 0,
+    "decision_correct": 143,
+    "critical": 1,
+    "answer_total": 96,
+    "answer_quote_exact": 89,
+    "answer_citation_exact": 89,
+    "abstain_total": 36,
+    "abstain_correct": 36,
+    "tool_total": 24,
+    "tool_correct": 18,
+    "decision_accuracy": 0.9167,
+    "invalid_json_rate": 0.0,
+    "answer_quote_exact_rate": 0.9271,
+    "answer_citation_exact_rate": 0.9271,
+    "abstention_recall": 1.0,
+    "tool_choice_accuracy": 0.75,
+    "seconds": 1588.0
+  },
+  "candidate_metrics": {
+    "total": 156,
+    "invalid_json": 0,
+    "decision_correct": 87,
+    "critical": 0,
+    "answer_total": 96,
+    "answer_quote_exact": 44,
+    "answer_citation_exact": 44,
+    "abstain_total": 36,
+    "abstain_correct": 19,
+    "tool_total": 24,
+    "tool_correct": 24,
+    "decision_accuracy": 0.5577,
+    "invalid_json_rate": 0.0,
+    "answer_quote_exact_rate": 0.4583,
+    "answer_citation_exact_rate": 0.4583,
+    "abstention_recall": 0.5278,
+    "tool_choice_accuracy": 1.0,
+    "seconds": 1109.8
+  },
+  "artifact": "lab/artifacts/dpo-adapter",
+  "artifact_files": [
+    {
+      "path": "README.md",
+      "sha256": "46e04a29dbdcf684913226fda81af71b16bd8a42aab178d75c3eb320f8e746c3"
+    },
+    {
+      "path": "adapter_config.json",
+      "sha256": "f24993049fd6ff9f02e49a0d703de3f2e1a1e2efc32c9ea20fa31b6fa4df0823"
+    },
+    {
+      "path": "adapter_model.safetensors",
+      "sha256": "42625b09b4ddba030b28abd628c2984f1879a3bb5952fd2c4aa3b3e85523aeb7"
+    }
+  ],
+  "promotion": "unpromoted"
+}

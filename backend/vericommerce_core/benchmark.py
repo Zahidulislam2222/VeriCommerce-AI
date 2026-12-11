@@ -140,6 +140,8 @@ def run_benchmark(db: Connection, tenant_id: str, engine: RetrievalEngine) -> di
             by_product[product["id"]] = passages
         questions = [q for q in corpus["questions"] if q["split"] == "test"]
         reports = []
+        # One budget for the whole run: each model wait is bounded, but many bounded waits are not.
+        run_deadline = time.monotonic() + engine.settings.benchmark_max_seconds
         for method in ("keyword", "dense", "hybrid", "rerank"):
             recalls: list[float] = []
             ndcg: list[float] = []
@@ -150,6 +152,10 @@ def run_benchmark(db: Connection, tenant_id: str, engine: RetrievalEngine) -> di
             reason = None if available else "model_unavailable"
             if available:
                 for question in questions:
+                    if time.monotonic() >= run_deadline:
+                        available, reason = False, "run_budget"
+                        recalls, ndcg, correct_abstention, latencies, cases = [], [], 0, [], []
+                        break
                     start = time.perf_counter()
                     passages = by_product[question["product_id"]]
                     response = rank_passages(

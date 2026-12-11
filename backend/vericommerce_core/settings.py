@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     assistant_enabled: bool = True
     answer_requests_per_minute: int = Field(default=30, ge=1, le=600)
     embedding_query_timeout_seconds: float = Field(default=5.0, ge=0.5, le=30)
+    # Whole benchmark run; it holds one transaction that sends no statements while ranking.
+    benchmark_max_seconds: float = Field(default=40.0, ge=1, le=300)
     feedback_retention_days: int = Field(default=180, ge=1, le=730)
     feedback_max_per_tenant: int = Field(default=5000, ge=10, le=100000)
     idempotency_retention_hours: int = Field(default=24, ge=1, le=168)
@@ -295,6 +297,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 "Required two-step verification needs VC_MFA_ENCRYPTION_KEY; development may set "
                 "VC_MFA_REQUIRED_PRIVILEGED=false"
+            )
+        # A run may overrun its budget by one bounded model wait before it notices.
+        benchmark_worst = self.benchmark_max_seconds + self.embedding_query_timeout_seconds
+        if self.db_idle_in_transaction_timeout_ms <= benchmark_worst * 1000:
+            raise ValueError(
+                "Idle-in-transaction timeout must exceed the benchmark budget plus one embedding wait, "
+                "because a benchmark run ranks inside one transaction"
             )
         if self.db_idle_in_transaction_timeout_ms <= self.shopify_operation_timeout_seconds * 1000:
             raise ValueError(

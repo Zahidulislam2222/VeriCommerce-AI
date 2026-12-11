@@ -189,7 +189,7 @@ Shopify's `productUpdate` has no idempotency key or compare-and-swap (shopify.de
 
 ## Recommendations (Phase 8)
 
-`POST /api/recommendations` (read capability) ranks the workspace's own products for a shopper-style request, using only current evidence. It is off unless `VC_RECOMMENDATIONS_ENABLED=true` (otherwise `503`), writes nothing, and is separate from answers and publishing.
+`POST /api/recommendations` (read capability) ranks the workspace's own products for a shopper-style request, using only current evidence. It is off unless `VC_RECOMMENDATIONS_ENABLED=true` (otherwise `503`), changes no catalog or evidence data (it counts the request against its own rate limit and stores passage vectors it computes), and is separate from answers and publishing.
 
 Request body (unknown fields are refused):
 

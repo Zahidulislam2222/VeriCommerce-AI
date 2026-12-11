@@ -923,3 +923,20 @@ def test_a_throttled_write_is_not_resent_after_a_pause(setup: Any) -> None:
     finally:
         with transaction(settings) as db:
             db.execute("UPDATE ops_flags SET enabled=false WHERE name='publishing_paused'")
+
+
+def test_a_throttled_write_is_retried_by_the_next_attempt_and_succeeds(setup: Any) -> None:
+    from vericommerce_core.database import transaction
+
+    client, settings, store, tenant = setup
+    preview = previewed(client, approved_draft(client, settings))
+    identity = preview["publication"]["id"]
+    client.post(f"/api/publishing/{identity}/confirm", json={"binding": preview["binding"]})
+    store.throttled_writes = 1
+    drain(settings)
+    record = publication(client, identity)
+    expect(record["status"] == "succeeded", str(record))
+    expect(store.mutation_requests == 2 and len(store.writes) == 1, "one throttled request, then one write")
+    with transaction(settings) as db:
+        paused = db.execute("SELECT enabled FROM ops_flags WHERE name='publishing_paused'").fetchone()
+    expect(paused["enabled"] is False, "not paused in this test")

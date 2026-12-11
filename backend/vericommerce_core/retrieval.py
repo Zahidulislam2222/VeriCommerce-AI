@@ -203,12 +203,16 @@ class RetrievalEngine:
                     passage["embedding"] = vector.tolist()
                     passage["embedding_revision"] = self.settings.embedding_revision
                     if db is not None:
+                        # SKIP LOCKED: never wait for a row another transaction holds while this
+                        # request holds the shared model; a later request stores that vector instead.
                         db.execute(
                             "UPDATE passages SET embedding=%s,embedding_revision=%s "
-                            "WHERE tenant_id=%s AND id=%s",
+                            "WHERE tenant_id=%s AND id=(SELECT id FROM passages "
+                            "WHERE tenant_id=%s AND id=%s FOR UPDATE SKIP LOCKED)",
                             (
                                 vector.tolist(),
                                 self.settings.embedding_revision,
+                                tenant_id,
                                 tenant_id,
                                 passage["passage_id"],
                             ),

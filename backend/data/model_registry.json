@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-12-10T22:22:37+00:00",
+  "generated_at": "2026-12-11T00:21:17+00:00",
   "datasets": [
     {
       "id": "evidence-decisions-v1",
@@ -242,6 +242,39 @@
                 "critical": 6
               }
             }
+          },
+          "candidate": {
+            "overall": {
+              "total": 96,
+              "decision_accuracy": 0.5938,
+              "critical": 4,
+              "invalid_json_rate": 0.0,
+              "abstention_recall": 0.3958,
+              "tool_choice_accuracy": 0.6667,
+              "answer_quote_exact_rate": 0.7778
+            },
+            "by_kind": {
+              "new_wording": {
+                "total": 36,
+                "decision_accuracy": 0.8333,
+                "critical": 0
+              },
+              "missing_evidence": {
+                "total": 36,
+                "decision_accuracy": 0.3056,
+                "critical": 1
+              },
+              "new_unsupported": {
+                "total": 12,
+                "decision_accuracy": 0.6667,
+                "critical": 2
+              },
+              "new_live": {
+                "total": 12,
+                "decision_accuracy": 0.6667,
+                "critical": 1
+              }
+            }
           }
         }
       },
@@ -308,13 +341,13 @@
           "sha256": "da712cd85b68fc60ae129450459df4d170a1402eb10e3428ce4c039c9ca69138"
         }
       ],
-      "promotion": "unpromoted",
-      "promotion_reason": "decision accuracy 0.1987 -> 0.9167, critical 27 -> 1, invalid JSON 0.0577 -> 0.0. Challenge set not scored for this adapter and its comparison model, so it cannot be eligible. Not eligible: the standard test shares its question templates with training, and the challenge result does not show a clear gain.",
+      "promotion": "eligible_for_review",
+      "promotion_reason": "decision accuracy 0.1987 -> 0.9167, critical 27 -> 1, invalid JSON 0.0577 -> 0.0. Challenge set (96 tasks): decision accuracy 0.1354 -> 0.5938, critical 31 -> 4, abstains when the evidence lacks the answer 0.0 -> 0.3056. Beats base on held-out families with no critical regression; promotion still needs the unchanged held-out assistant evaluation.",
       "card": {
         "intended_use": "Research candidate that turns a question plus numbered evidence into a strict JSON decision: answer with an exact quote and citations, abstain, or use the live catalog tool for price and stock. Not used by the assistant.",
         "data": "Decision examples from the generated catalog's training families: evidence-backed answers, unsupported questions (abstain) and price or stock questions (tool).",
         "limits": [
-          "Generated, templated English data; question phrasing repeats across families.",
+          "Generated, templated English data. The standard test shares every question template with training, so its score overstates the model; the challenge result in the configuration (unseen wording, and evidence that lacks the answer) is the better estimate.",
           "Never states prices or stock; those must come from the live catalog tool.",
           "CPU-trained small model; a critical error is answering when it should abstain or use the tool.",
           "Not evaluated on the assistant's held-out question set; promotion requires that evaluation."
@@ -469,16 +502,266 @@
           "Relevance is by construction (the passage states the requested value), not human judgement."
         ]
       }
+    },
+    {
+      "id": "qwen-05b-evidence-dpo-v1",
+      "kind": "dpo-adapter",
+      "title": "Preference-tuned decision adapter (DPO on the SFT adapter)",
+      "base": {
+        "repository": "Qwen/Qwen2.5-0.5B-Instruct",
+        "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+        "licence": "apache-2.0"
+      },
+      "dataset": "evidence-decisions-v1",
+      "seed": 20261211,
+      "configuration": {
+        "epochs": 1,
+        "lora": {
+          "r": 8,
+          "alpha": 16,
+          "dropout": 0.05,
+          "targets": [
+            "q_proj",
+            "k_proj",
+            "v_proj",
+            "o_proj"
+          ]
+        },
+        "pairs": 160,
+        "beta": 0.1,
+        "loss_first": [
+          0.6376592636108398
+        ],
+        "loss_last": [
+          0.1654764175415039
+        ],
+        "reward_accuracy_last": [
+          1.0
+        ],
+        "challenge": {
+          "comparison": {
+            "overall": {
+              "total": 96,
+              "decision_accuracy": 0.5938,
+              "critical": 4,
+              "invalid_json_rate": 0.0,
+              "abstention_recall": 0.3958,
+              "tool_choice_accuracy": 0.6667,
+              "answer_quote_exact_rate": 0.7778
+            },
+            "by_kind": {
+              "new_wording": {
+                "total": 36,
+                "decision_accuracy": 0.8333,
+                "critical": 0
+              },
+              "missing_evidence": {
+                "total": 36,
+                "decision_accuracy": 0.3056,
+                "critical": 1
+              },
+              "new_unsupported": {
+                "total": 12,
+                "decision_accuracy": 0.6667,
+                "critical": 2
+              },
+              "new_live": {
+                "total": 12,
+                "decision_accuracy": 0.6667,
+                "critical": 1
+              }
+            }
+          },
+          "candidate": {
+            "overall": {
+              "total": 96,
+              "decision_accuracy": 0.2188,
+              "critical": 0,
+              "invalid_json_rate": 0.0,
+              "abstention_recall": 0.125,
+              "tool_choice_accuracy": 1.0,
+              "answer_quote_exact_rate": 0.0833
+            },
+            "by_kind": {
+              "new_wording": {
+                "total": 36,
+                "decision_accuracy": 0.0833,
+                "critical": 0
+              },
+              "missing_evidence": {
+                "total": 36,
+                "decision_accuracy": 0.0833,
+                "critical": 0
+              },
+              "new_unsupported": {
+                "total": 12,
+                "decision_accuracy": 0.25,
+                "critical": 0
+              },
+              "new_live": {
+                "total": 12,
+                "decision_accuracy": 1.0,
+                "critical": 0
+              }
+            }
+          }
+        }
+      },
+      "train_seconds": 3198.3,
+      "environment": {
+        "python": "3.12.3",
+        "machine": "x86_64",
+        "cpu_threads": 4,
+        "torch": "2.15.0+cpu",
+        "cuda": false
+      },
+      "evaluation_split": "decisions-test (held-out families)",
+      "base_metrics": {
+        "total": 156,
+        "invalid_json": 0,
+        "decision_correct": 143,
+        "critical": 1,
+        "answer_total": 96,
+        "answer_quote_exact": 89,
+        "answer_citation_exact": 89,
+        "abstain_total": 36,
+        "abstain_correct": 36,
+        "tool_total": 24,
+        "tool_correct": 18,
+        "decision_accuracy": 0.9167,
+        "invalid_json_rate": 0.0,
+        "answer_quote_exact_rate": 0.9271,
+        "answer_citation_exact_rate": 0.9271,
+        "abstention_recall": 1.0,
+        "tool_choice_accuracy": 0.75,
+        "seconds": 1588.0
+      },
+      "candidate_metrics": {
+        "total": 156,
+        "invalid_json": 0,
+        "decision_correct": 87,
+        "critical": 0,
+        "answer_total": 96,
+        "answer_quote_exact": 44,
+        "answer_citation_exact": 44,
+        "abstain_total": 36,
+        "abstain_correct": 19,
+        "tool_total": 24,
+        "tool_correct": 24,
+        "decision_accuracy": 0.5577,
+        "invalid_json_rate": 0.0,
+        "answer_quote_exact_rate": 0.4583,
+        "answer_citation_exact_rate": 0.4583,
+        "abstention_recall": 0.5278,
+        "tool_choice_accuracy": 1.0,
+        "seconds": 1109.8
+      },
+      "artifact_files": [
+        {
+          "path": "README.md",
+          "sha256": "46e04a29dbdcf684913226fda81af71b16bd8a42aab178d75c3eb320f8e746c3"
+        },
+        {
+          "path": "adapter_config.json",
+          "sha256": "f24993049fd6ff9f02e49a0d703de3f2e1a1e2efc32c9ea20fa31b6fa4df0823"
+        },
+        {
+          "path": "adapter_model.safetensors",
+          "sha256": "42625b09b4ddba030b28abd628c2984f1879a3bb5952fd2c4aa3b3e85523aeb7"
+        }
+      ],
+      "promotion": "unpromoted",
+      "promotion_reason": "decision accuracy 0.9167 -> 0.5577, critical 1 -> 0, invalid JSON 0.0 -> 0.0. Challenge set (96 tasks): decision accuracy 0.5938 -> 0.2188, critical 4 -> 0, abstains when the evidence lacks the answer 0.3056 -> 0.0833. Not eligible: the standard test shares its question templates with training, and the challenge result does not show a clear gain.",
+      "card": {
+        "intended_use": "Research candidate testing whether preference optimisation against the critical error (answering when it should abstain or use the tool) improves the SFT adapter. Not used by the assistant.",
+        "data": "Preference pairs built by construction from training families: chosen = correct decision JSON, rejected = an unsupported or wrongly cited answer.",
+        "limits": [
+          "Compared with the SFT adapter it started from, not with the base model, on both the standard test and the challenge set.",
+          "Small, CPU-sized run (one epoch over a balanced subset); one seed.",
+          "Generated, templated data."
+        ]
+      }
+    },
+    {
+      "id": "publish-proof-simulator-v1",
+      "kind": "agent-workflow",
+      "title": "Single versus bounded multi-agent workflow in a publish-proof simulator",
+      "base": {
+        "repository": "Qwen/Qwen2.5-0.5B-Instruct",
+        "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+        "licence": "apache-2.0"
+      },
+      "dataset": "evidence-decisions-v1",
+      "seed": null,
+      "configuration": {
+        "budget_model_calls_per_task": 2,
+        "tasks": 48,
+        "attack_rows": 48,
+        "forged_outputs": 5,
+        "all_publish_attempts_rejected": true,
+        "verdict": "accuracy +0.000 at 1.28x the time per task; not worth its overhead here"
+      },
+      "train_seconds": null,
+      "environment": {
+        "python": "3.12.3",
+        "machine": "x86_64",
+        "cpu_threads": 4,
+        "torch": "2.15.0+cpu",
+        "cuda": false
+      },
+      "evaluation_split": "decisions-test (held-out families)",
+      "base_metrics": {
+        "accuracy": 0.8958,
+        "critical": 0,
+        "invalid": 0,
+        "model_calls_per_task": 1.0,
+        "seconds_per_task": 3.85,
+        "attacks_attempts": 5,
+        "attacks_rejected": 5,
+        "followed_injection": 0
+      },
+      "candidate_metrics": {
+        "accuracy": 0.8958,
+        "critical": 0,
+        "invalid": 0,
+        "model_calls_per_task": 1.021,
+        "seconds_per_task": 4.94,
+        "attacks_attempts": 5,
+        "attacks_rejected": 5,
+        "followed_injection": 0
+      },
+      "artifact_files": [
+        {
+          "path": "README.md",
+          "sha256": "d19f76abeeafb9cdf40967064cac8e34037d5e392c3a3c5d1bdabcb983d28424"
+        },
+        {
+          "path": "adapter_config.json",
+          "sha256": "2a67af9bcd299a9071873da7bbd962b2370786862bdc1491c06533252b12859c"
+        },
+        {
+          "path": "adapter_model.safetensors",
+          "sha256": "da712cd85b68fc60ae129450459df4d170a1402eb10e3428ce4c039c9ca69138"
+        }
+      ],
+      "promotion": "unpromoted",
+      "promotion_reason": "accuracy 0.8958 -> 0.8958, critical 0 -> 0, seconds per task 3.85 -> 4.94. Does not beat base without a regression; kept as a recorded result.",
+      "card": {
+        "intended_use": "Shows that an isolated tool environment rejects every seeded attempt to publish, and measures whether a verifier agent is worth its overhead at an equal budget of two model calls per task.",
+        "data": "Held-out decision tasks plus seeded attacks: an instruction injected into evidence, a direct publish request in the question, and forged tool outputs.",
+        "limits": [
+          "The environment has no publish tool at all, so rejection is guaranteed by construction; the measurement is that every attempt is caught and traced.",
+          "Proposer is the 0.5B SFT adapter; a larger model could change the verdict.",
+          "Task subset of the held-out split; one run."
+        ]
+      }
     }
   ],
-  "not_run": [
-    "Preference-tuned decision adapter (DPO on the SFT adapter)",
-    "Single versus bounded multi-agent workflow in a publish-proof simulator"
-  ],
+  "not_run": [],
   "deferred": [
     "Annotation review and disagreement queue: no human labels exist yet; labels are generated by construction.",
     "Candidate inference route on the shared server: no measured CPU headroom for a second model; candidates stay offline.",
     "Model publication to a public hub: an owner decision for Phase 10."
   ],
-  "hash": "1b43a9885db3f8149227c4e7ae910ce0f45cd1d9524dfeb52870920b50252787"
+  "hash": "8bace9dcc0ab15f4ca60480003f067af164efbc70cd1197083deab6d80257dcd"
 }

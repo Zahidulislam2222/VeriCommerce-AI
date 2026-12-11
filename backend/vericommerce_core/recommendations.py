@@ -1,10 +1,11 @@
 """Content-based product recommendations over the workspace's own current evidence (Phase 8).
 
-Read-only and off unless `VC_RECOMMENDATIONS_ENABLED=true`. Relevance comes only from current
-passages (deleted sources and retired products are excluded by `current_passages`), so every
-explanation cites evidence that exists now; a product with no matching current evidence is not
-recommended. Hard constraints filter; maximal marginal relevance (MMR) adds diversity.
-Nothing here writes, and nothing reaches the publishing path or default assistance.
+Off unless `VC_RECOMMENDATIONS_ENABLED=true`. It changes no catalog or evidence data; it only counts
+the request against its own rate limit and stores passage vectors it had to compute. Relevance comes
+only from current passages (deleted sources and retired products are excluded by
+`current_passages`), so every explanation cites evidence that exists now; a product with no matching
+current evidence is not recommended. Hard constraints filter; maximal marginal relevance (MMR) adds
+diversity. Nothing here reaches the publishing path or default assistance.
 """
 
 from __future__ import annotations

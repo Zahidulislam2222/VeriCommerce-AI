@@ -58,3 +58,18 @@ refuses a registry that records it. Failing to improve is a recorded result, not
 Deferred: human annotation review and a disagreement queue (no human labels exist yet), a
 candidate inference route on the shared server (no measured CPU headroom), and publishing
 weights (owner decision, Phase 10). Model cards: `cards.json`.
+
+## Results (2026-12-11, local CPU, generated data)
+
+| Experiment | Standard test | Challenge set (96 tasks) | State |
+|---|---|---|---|
+| Embedding fine-tune (bge-small, hard negatives) | MRR@10 0.984 → 1.0 | As a product ranker nDCG@5 0.946 → 0.683 | Unpromoted: worse as a ranker |
+| Ranker comparison | Hybrid keyword + base embedding best | | Recorded; the served hybrid already uses it |
+| Decision adapter (Qwen2.5-0.5B, LoRA SFT) | Accuracy 0.199 → 0.917, critical 27 → 1 | Accuracy 0.135 → 0.594, critical 31 → 4, abstains on missing evidence 0.0 → 0.31 | Eligible for review: not served; needs the unchanged held-out assistant evaluation |
+| Preference tuning (DPO on the SFT adapter, 160 pairs) | Accuracy 0.917 → 0.558, tool choice 0.75 → 1.0 | Accuracy 0.594 → 0.219 | Unpromoted: it learned to call the tool and stopped answering |
+| Single versus two-agent workflow (simulator) | 0.896 both, 0 critical, every forged publish rejected | | Unpromoted: no gain at 1.28× the time |
+
+The standard test shares every question template with training, so the challenge column is the
+better estimate. The SFT adapter still answers when it should abstain on 69% of missing-evidence
+challenge tasks, which is why it is not used by the assistant.
+

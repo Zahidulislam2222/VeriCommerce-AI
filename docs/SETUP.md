@@ -21,13 +21,13 @@ Only public flags belong in `VITE_` variables. `DEV_API_TARGET` selects the deve
 Create a dedicated empty database through your PostgreSQL administrator tool. With Docker, the image CI uses (PostgreSQL 17, pinned by digest in `infra/core/.env.example`) on a loopback port works; generate the password, do not reuse one:
 
 ```sh
-umask 077; openssl rand -hex 24 > ~/.vc-dev-pg-password   # keep it: the administrator URL needs it
-docker run -d --name vc-dev-pg -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD="$(cat ~/.vc-dev-pg-password)" \
+(umask 077; printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > ~/.vc-dev-pg.env)  # keep it
+docker run -d --name vc-dev-pg -p 127.0.0.1:55432:5432 --env-file ~/.vc-dev-pg.env \
   postgres@sha256:3645570cccdfa447589da9f57dd740faa29b30938e861289a5574b6ca6b03826
 docker exec vc-dev-pg psql -U postgres -c "CREATE DATABASE vericommerce_dev"
 ```
 
-Put that password in the administrator URL in your protected settings file, never on a command line.
+The password stays in that file (readable only by you) and out of process arguments; copy it into the administrator URL in your protected settings file, never onto a command line.
 
  Migration creates/configures the restricted runtime role from its DSN and applies hash-verified SQL migrations. It refuses the same administrator/runtime role and does not create the database itself.
 

@@ -125,7 +125,7 @@ Review security updates and pinned revisions, rotate credentials, verify disk he
 
 ## Schema migrations
 
-Migrations run in one transaction behind an advisory lock, with the configured database lock wait (`VC_DB_LOCK_TIMEOUT_MS`, 5 s by default). An index build such as migration 009's blocks job inserts and updates while it runs. If a long ingestion or upload transaction holds the jobs table, the migration stops at the lock wait and rolls back completely, with nothing recorded in `schema_migrations`. Run it again when the long transaction has finished, or stop the worker first. A migration that reports success has also called both definer functions (`ops_job_summary`, `worker_ready_tenants`) as the runtime role, so an owner that cannot see every workspace fails the migration instead of starving the worker.
+Migrations run in one transaction behind an advisory lock, with the configured database lock wait (`VC_DB_LOCK_TIMEOUT_MS`, 5 s by default). An index build such as migration 009's blocks job inserts and updates while it runs. If a long ingestion or upload transaction holds the jobs table, the migration stops at the lock wait and rolls back completely, with nothing recorded in `schema_migrations`. Run it again when the long transaction has finished, or stop the worker first. A migration that reports success has also called both definer functions (`ops_job_summary`, `worker_ready_tenants`) on the migration connection, so a function owner that cannot see every workspace fails the migration instead of starving the worker. The runtime role's EXECUTE grants are checked by the test suite, not by the migration.
 
 ## Second-factor key rotation
 

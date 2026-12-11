@@ -50,7 +50,8 @@ def challenge_verdict(kind: str, challenge: dict[str, Any] | None, rules: dict[s
                f"{before['overall']['decision_accuracy']} -> {after['overall']['decision_accuracy']}, critical "
                f"{before['overall']['critical']} -> {after['overall']['critical']}, abstains when the evidence "
                f"lacks the answer {missing[0]} -> {missing[1]}")
-    gain = after["overall"]["decision_accuracy"] - before["overall"]["decision_accuracy"]
+    # Rounded so a gain exactly at the threshold is not lost to floating-point error.
+    gain = round(after["overall"]["decision_accuracy"] - before["overall"]["decision_accuracy"], 6)
     passed = (gain >= rules["challenge_min_accuracy_gain"]
               and after["overall"]["critical"] <= before["overall"]["critical"]
               and missing[1] >= missing[0])
