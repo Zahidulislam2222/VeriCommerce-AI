@@ -8,7 +8,7 @@ VeriCommerce AI connects product information to the sources that support it. It 
 
 ## Current release
 
-As verified on 2026-12-11, release `20261211-phase9-01` is live from `main` at `a45f073`: 246 deployed files match their manifest, eight HTTPS routes verify, four services are healthy, the database runs migrations 001–009, and a pre-migration backup was restored and checked during the deploy. Guarded Shopify publishing (Phase 6) and recommendations (Phase 8) are in this release but switched off on the live server; the model lab's three experiments are published unpromoted in the model registry. Scope and open gaps are in [release readiness](docs/RELEASE-READINESS.md).
+As verified on 2026-12-11, release `20261211-phase10-01` (version 0.3.0, tag `v0.3.0`) is live from `main` at `ccb556d`: 246 deployed files match their manifest, eight HTTPS routes verify, four services are healthy, the database runs migrations 001–009 (this release added none), and a backup taken during the deploy was restored and checked. After the deploy a demo workspace listed its products, completed a draft job in 2.9 s and ran a four-method benchmark in 3.3 s. Guarded Shopify publishing (Phase 6) and recommendations (Phase 8) are in this release but switched off on the live server; the model lab's five experiments are published in the model registry, one eligible for review and none served. Scope and open gaps are in [release readiness](docs/RELEASE-READINESS.md); compatibility with 0.2.0 is in the [change history](CHANGELOG.md).
 
 The history below is the earlier release's record.
 
