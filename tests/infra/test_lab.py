@@ -227,6 +227,14 @@ def test_registry_promotion_is_computed_never_asserted() -> None:
     expect(
         state == "unpromoted" and "Challenge set not scored" in reason, "no challenge result: not eligible"
     )
+    threshold = rules["challenge_min_accuracy_gain"]
+    at_threshold = {"models": {"base": scored(0.1, 30, 0.0), "sft": scored(0.1 + threshold, 30, 0.0)}}
+    expect(
+        promotion("sft-adapter", sft, better, at_threshold)[0] == "eligible_for_review",
+        "a gain exactly at the threshold counts despite floating-point error",
+    )
+    just_under = {"models": {"base": scored(0.1, 30, 0.0), "sft": scored(0.1 + threshold - 0.001, 30, 0.0)}}
+    expect(promotion("sft-adapter", sft, better, just_under)[0] == "unpromoted", "below the threshold")
     memorised = {"models": {"base": scored(0.2, 30, 0.0), "sft": scored(0.4, 36, 0.0)}}
     state, reason = promotion("sft-adapter", sft, better, memorised)
     expect(

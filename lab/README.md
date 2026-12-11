@@ -34,7 +34,8 @@ python3 eval_challenge.py             # base and each adapter on the challenge s
 python3 publish_registry.py           # writes backend/data/model_registry.json (integrity-checked by the API)
 ```
 
-On six CPU threads the fine-tune takes about 70 minutes plus about 20 minutes for each
+The committed results record the threads each run actually used (four; two for the ranker
+comparison). At that setting the fine-tune takes about 70 minutes plus about 20 minutes for each
 evaluation of the 156-task test set. `simulator.py` refuses to start if store, operations or
 database settings are present in its environment.
 
@@ -70,6 +71,7 @@ weights (owner decision, Phase 10). Model cards: `cards.json`.
 | Single versus two-agent workflow (simulator) | 0.896 both, 0 critical, every forged publish rejected | | Unpromoted: no gain at 1.28× the time |
 
 The standard test shares every question template with training, so the challenge column is the
-better estimate. The SFT adapter still answers when it should abstain on 69% of missing-evidence
-challenge tasks, which is why it is not used by the assistant.
+better estimate. On the 36 missing-evidence challenge tasks the SFT adapter abstains on only 11
+(31%) and makes one critical error; the other 24 get a wrong decision. That is why it is not used
+by the assistant.
 

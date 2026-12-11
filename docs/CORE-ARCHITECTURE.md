@@ -256,7 +256,7 @@ frontend `src/config.ts`, proxy values injected from the deployment descriptor.
 | Browser → API (interactive) | 90 s client abort | One automatic snapshot retry; none for writes | Per-session requests per minute; body size limit at proxy and API |
 | Browser job polling | 120 s, 1 s interval | None after timeout | One poll loop per submitted job |
 | Proxy → API | Connect and read timeouts from the deployment descriptor | None | Body size limit |
-| API → database | 5 s connect, 10 s statement, 5 s lock wait, 60 s idle in transaction (must exceed the 30 s Shopify operation budget) | None | Engine connection limit; no pool |
+| API → database | 5 s connect, 10 s statement, 5 s lock wait, 60 s idle in transaction (startup refuses a value that does not exceed the 30 s Shopify operation budget, or the 40 s benchmark budget plus one 5 s embedding wait) | None | Engine connection limit; no pool |
 | API → password hashing | 2 s queue wait | None | Bounded concurrent hashes |
 | API → Shopify | 10 s per call, 30 s per operation | Up to 3, only on throttling, 1–5 s capped backoff honouring retry-after | 20 pages × 25 items |
 | Worker job | 120 s lease, 30 s heartbeat timeout | 3 attempts, fixed 3 s delay | Per-tenant job quota; least-recently-visited rotation over workspaces that have work |

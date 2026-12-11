@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     migrations_path: Path = Path(__file__).resolve().parents[1] / "migrations"
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8081, ge=1024, le=65535)
-    api_version: str = Field(default="0.2.0", pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
+    api_version: str = Field(default="0.3.0", pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
     release_id: str = Field(default="local", pattern=r"^[a-z0-9][a-z0-9.-]{0,63}$")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     # One token per operations purpose: reading status, recording backups, reading erasures.
@@ -298,7 +298,9 @@ class Settings(BaseSettings):
                 "Required two-step verification needs VC_MFA_ENCRYPTION_KEY; development may set "
                 "VC_MFA_REQUIRED_PRIVILEGED=false"
             )
-        # A run may overrun its budget by one bounded model wait before it notices.
+        # A run may overrun its budget by one bounded model wait before it notices. A model call
+        # already running is not interrupted, so overrides should keep slack beyond this floor
+        # (the defaults leave 15 s).
         benchmark_worst = self.benchmark_max_seconds + self.embedding_query_timeout_seconds
         if self.db_idle_in_transaction_timeout_ms <= benchmark_worst * 1000:
             raise ValueError(
