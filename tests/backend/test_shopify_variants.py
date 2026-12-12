@@ -119,6 +119,11 @@ def test_sync_variants_exact_context_and_normal_draft(settings: Any) -> None:
             draft = create_draft(db, tenant, "shopify_123", config)
         saved = next(d for d in client.get("/api/drafts").json()["drafts"] if d["id"] == draft["draft_id"])
         assert saved["status"] != "blocked" and saved["citations"], saved
+        # Found 2026-12-12 on the live test store: drafts quoted raw JSON store records.
+        assert "{" not in saved["text"] and "selectedOptions" not in saved["text"], saved["text"]
+        variant = "Variant Copper / Small (Color: Copper; Size: Small), SKU COPPER-SKU."
+        assert variant in saved["text"], saved["text"]
+        assert "Blue product" not in saved["text"], "unverified image text must not become product copy"
         intelligence = client.get("/api/intelligence/shopify_variant_321").json()
         assert "price" not in str(intelligence.get("json_ld", {}).get("document", {}))
         assert "availability" not in str(intelligence.get("json_ld", {}).get("document", {}))
@@ -157,9 +162,7 @@ def test_rest_options_retire_removed_variants_and_ignore_stale_updates(
         assert set(products) == {"shopify_123", "shopify_variant_321"}
         assert products["shopify_variant_321"]["color"] == "Copper"
         assert not context(client, product_id="shopify_123", sku="BLUE-SKU")["passages"]
-        older = support.webhook(
-            client, "products/update", multiple(), at=event - timedelta(seconds=1)
-        )
+        older = support.webhook(client, "products/update", multiple(), at=event - timedelta(seconds=1))
         assert older.status_code == 200 and not older.json()["applied"], older.text
         assert not context(client, product_id="shopify_variant_322")["passages"]
         deletion = support.webhook(client, "products/delete", {"id": 123}, at=event + timedelta(seconds=1))
@@ -199,3 +202,58 @@ def test_cross_parent_collision_and_malformed_options_fail_atomically(
         response = support.webhook(client, "app/uninstalled", {"id": 42})
         assert response.status_code == 200, response.text
         assert client.get("/api/products").json()["products"] == []
+
+
+def test_a_refresh_rewrites_records_imported_in_the_older_json_format(settings: Any) -> None:
+    """Escaped 2026-12-12: products already imported kept their raw-JSON passages, because a
+    refresh skips any product whose store timestamp has not changed."""
+    config = support.configured(settings)
+    with support.browser(config) as client:
+        record = multiple()
+        tenant = initialize(client, config, record)
+
+        def texts() -> list[str]:
+            with transaction(config, tenant) as db:
+                return [
+                    row["text"]
+                    for row in db.execute(
+                        "SELECT p.text FROM passages p JOIN sources s ON s.tenant_id=p.tenant_id "
+                        "AND s.current_revision_id=p.revision_id WHERE p.tenant_id=%s",
+                        (tenant,),
+                    ).fetchall()
+                ]
+
+        def imports() -> int:
+            with transaction(config, tenant) as db:
+                row = db.execute(
+                    "SELECT count(*) AS n FROM audit_events WHERE tenant_id=%s "
+                    "AND action='shopify.product_imported'",
+                    (tenant,),
+                ).fetchone()
+                return int(row["n"]) if row else 0
+
+        def sync() -> None:
+            support.install_provider(
+                client,
+                config,
+                [{"data": {"products": {"nodes": [record], "pageInfo": {"hasNextPage": False}}}}],
+            )
+            response = client.post("/api/shopify/sync", json={}, headers={"Idempotency-Key": str(uuid4())})
+            assert response.status_code == 200, response.text
+
+        assert texts() and not any(text.startswith("{") for text in texts()), texts()
+        before = imports()
+        sync()
+        assert imports() == before, "an unchanged record in the current format is not re-imported"
+        # Simulate a record stored by the previous release: no format marker.
+        with transaction(config, tenant) as db:
+            db.execute(
+                "UPDATE shopify_records SET payload=payload-'evidence_format' WHERE tenant_id=%s", (tenant,)
+            )
+        sync()
+        assert imports() == before + 1, "an old-format record is rewritten by the next refresh"
+        with transaction(config, tenant) as db:
+            row = db.execute(
+                "SELECT payload->>'evidence_format' AS f FROM shopify_records WHERE tenant_id=%s", (tenant,)
+            ).fetchone()
+        assert row and row["f"] == "2", row

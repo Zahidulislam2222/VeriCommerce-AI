@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -174,6 +173,22 @@ def normalized(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# Version of how store records become passages. 2 (2026-12-12): plain sentences, not JSON.
+EVIDENCE_FORMAT = 2
+
+
+def readable(kind: str, item: dict[str, Any]) -> str:
+    """Store records as plain sentences: a draft or answer quotes passages verbatim."""
+    if kind == "variants":
+        options = "; ".join(f"{o['name']}: {o['value']}" for o in item.get("selectedOptions", []))
+        title = item.get("title") or ""
+        text = "Variant" + (f" {title}" if title else "") + (f" ({options})" if options else "")
+        return text + (f", SKU {item['sku']}" if item.get("sku") else "") + "."
+    alt = " ".join(str(item.get("alt") or "").split())
+    # An image without alt text carries only identifiers, which are not evidence a reader can use.
+    return f"Store image description (unverified): {alt}" if alt else ""
+
+
 def source_id(number: str) -> str:
     return "shopify_catalog_" + number
 
@@ -188,9 +203,18 @@ def apply_record(
 ) -> bool:
     number = product_number(payload.get("id"))
     current = db.execute(
-        "SELECT event_at,payload FROM shopify_records WHERE tenant_id=%s AND product_id=%s", (tenant, number)
+        "SELECT event_at,payload,deleted FROM shopify_records WHERE tenant_id=%s AND product_id=%s",
+        (tenant, number),
     ).fetchone()
-    if current and current["event_at"] >= event_at:
+    if current and (
+        current["event_at"] > event_at
+        or (
+            current["event_at"] == event_at
+            # A record imported in an older evidence format is rewritten by the next refresh even
+            # when the store has not changed it; an older store event never replaces a newer one.
+            and (current["deleted"] or current["payload"].get("evidence_format") == EVIDENCE_FORMAT)
+        )
+    ):
         return False
     product_id = "shopify_" + number
     if (
@@ -242,7 +266,9 @@ def apply_record(
             )
         for label, key in (("Catalog variant", "variants"), ("Unverified media metadata", "media")):
             for item in mapped[key]:
-                passage = json.dumps(item, sort_keys=True, ensure_ascii=False)
+                passage = readable(key, item)
+                if not passage:
+                    continue
                 if len(passage) > 4000:
                     raise HTTPException(422, "Shopify metadata exceeds passage bounds")
                 claims.append(
@@ -298,6 +324,7 @@ def apply_record(
                 }
             )
         mapped["variant_product_ids"] = sorted(children)
+        mapped["evidence_format"] = EVIDENCE_FORMAT
         catalog = CatalogInput.model_validate(
             {
                 "products": products,

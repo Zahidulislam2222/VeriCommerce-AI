@@ -72,14 +72,19 @@ def create_draft(
 
     formats = intelligence_policy(settings)["draft_formats"]
     selected_kind = kind or formats["default"]
+    # Unverified observations stay searchable but never become product copy.
+    excluded = set(policy.get("draft_excluded_labels", []))
+    drafted = [p for p in passages if p["label"] not in excluded]
+    if not drafted:
+        raise ValueError("No verified evidence for that product to draft from")
     if selected_kind == "faq":
-        text = passages[0]["product_name"] + "\n" + formats["faq_heading"] + "\n\n"
+        text = drafted[0]["product_name"] + "\n" + formats["faq_heading"] + "\n\n"
         text += "\n\n".join(
-            formats["faq_question"].format(label=p["label"]) + "\n" + p["text"] for p in passages
+            formats["faq_question"].format(label=p["label"]) + "\n" + p["text"] for p in drafted
         )
     else:
-        text = passages[0]["product_name"] + "\n" + policy["draft_heading"] + "\n\n"
-        text += "\n\n".join(p["text"] for p in passages)
+        text = drafted[0]["product_name"] + "\n" + policy["draft_heading"] + "\n\n"
+        text += "\n\n".join(p["text"] for p in drafted)
     identity = str(uuid4())
     db.execute(
         "INSERT INTO drafts(tenant_id,id,product_id,text,citations,source_fingerprint,method,status) "
@@ -89,7 +94,8 @@ def create_draft(
             identity,
             product_id,
             text,
-            Jsonb([citation(p) for p in passages]),
+            Jsonb([citation(p) for p in drafted]),
+            # The fingerprint covers all current evidence, so any change still makes the draft stale.
             source_fingerprint(passages),
             policy["draft_method"],
         ),
