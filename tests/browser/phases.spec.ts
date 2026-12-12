@@ -259,7 +259,7 @@ test('contract anonymous capacity exhaustion preserves account access without fa
   await page.route('**/api/session', (route) => route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ detail: 'Temporary workspace capacity reached' }) }));
   await open(page, 'account');
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New here? Switch to creating an account', exact: true })).toBeVisible();
   await expect(page.getByText('Temporary workspace capacity reached', { exact: true })).toBeVisible();
   expect(calls.filter((call) => ['/products', '/sources', '/overview'].includes(call.path))).toHaveLength(0);
 });
@@ -608,4 +608,61 @@ test('contract email links open the account view and use their token once', asyn
   await page.goto(`/engine#reset=${token}`);
   await expect(page.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('');
+});
+
+test('contract switching to account creation keeps the typed password and names the mode', async ({ page }) => {
+  // Found 2026-12-12: the switch looked like a link, kept no heading and erased the password.
+  await mock(page, false);
+  await open(page, 'account');
+  await expect(page.getByRole('heading', { name: 'Sign in to your account', exact: true })).toBeVisible();
+  await page.getByLabel('Email address', { exact: true }).fill('new-person@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('example-password-123');
+  await page.getByRole('button', { name: 'New here? Switch to creating an account', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Create a new account', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('example-password-123');
+  await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Already have an account? Switch to sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to your account', exact: true })).toBeVisible();
+});
+
+test('contract a second-factor refusal keeps the signed-in workspace on screen', async ({ page }) => {
+  // Found 2026-12-12: a 403 asking for two-step verification reloaded everything and flashed the temporary-workspace banner.
+  const calls = await mock(page);
+  await page.route('**/api/context', (route) => route.fulfill({ status: 403, contentType: 'application/json', headers: { 'X-MFA-Required': 'enrol' }, body: JSON.stringify({ detail: 'Turn on two-step verification to use owner actions' }) }));
+  await open(page, 'compare');
+  const identityChecks = calls.filter((call) => call.path === '/auth/me').length;
+  await page.getByRole('textbox', { name: 'Question or constraints', exact: true }).fill('Kept question');
+  await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Turn on two-step verification to use owner actions');
+  await expect(page.getByRole('textbox', { name: 'Question or constraints', exact: true })).toHaveValue('Kept question');
+  expect(calls.filter((call) => call.path === '/auth/me').length).toBe(identityChecks);
+  await expect(page.locator('.core-banner')).not.toContainText('Temporary isolated workspace');
+});
+
+test('contract a sign-in waiting for its second factor shows the code form, not a dead end', async ({ page }) => {
+  // Escaped 2026-12-12: the session route refused the pending sign-in, so the page showed only an error and no code field.
+  // The /auth/me body is the backend's pending shape (account_output; asserted in tests/backend/test_gate_identity.py).
+  const calls = await mock(page);
+  let verified = false;
+  let pendingSessionCalls = 0;
+  const owner = { authenticated: true, user: { id: 'owner', email: 'owner@example.test' }, email_verified: true, mfa: { enabled: true, recent: true }, active_tenant_id: 'tenant-a', memberships: [{ tenant_id: 'tenant-a', name: 'Workspace A', role: 'owner' }], capabilities: ['read', 'edit', 'approve', 'manage_members', 'shopify'] };
+  await page.route('**/api/auth/me', (route) => route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify(verified ? owner : { authenticated: false, mfa_pending: true, user: { email: 'owner@example.test' }, memberships: [], capabilities: [] }) }));
+  await page.route('**/api/session', (route) => { if (verified) return route.fallback(); pendingSessionCalls += 1; return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ detail: 'Enter your two-step verification code to continue' }) }); });
+  await page.route('**/api/auth/mfa/verify', (route) => { verified = true; return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'verified' }) }); });
+  await page.goto('/engine#account');
+  await expect(page.getByRole('heading', { name: 'Two-step verification', exact: true })).toBeVisible();
+  expect(pendingSessionCalls).toBe(0);
+  expect(calls.filter((call) => ['/products', '/sources', '/overview'].includes(call.path))).toHaveLength(0);
+  await page.getByLabel(/code/i).first().fill('123456');
+  await page.getByLabel(/code/i).first().press('Enter');
+  await expect(page.getByRole('heading', { name: 'owner@example.test', exact: true })).toBeVisible();
+  await expect(page.locator('.core-banner')).not.toContainText('Finish signing in');
+});
+
+test('contract a pending second factor points other views to the code form', async ({ page }) => {
+  await mock(page);
+  await page.route('**/api/auth/me', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ authenticated: false, mfa_pending: true, user: { email: 'owner@example.test' }, memberships: [], capabilities: [] }) }));
+  await page.route('**/api/session', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ detail: 'Enter your two-step verification code to continue' }) }));
+  await page.goto('/engine#overview');
+  await expect(page.getByRole('status').filter({ hasText: 'Finish signing in: enter your two-step verification code in Account & team.' })).toBeVisible();
 });

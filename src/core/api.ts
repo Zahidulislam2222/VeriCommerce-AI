@@ -4,7 +4,8 @@ import phaseContent from '../data/phase-workspace.json';
 import type { Job } from './types';
 
 export class CoreError extends Error {
-  constructor(message: string, public readonly status = 0) { super(message); this.name = 'CoreError'; }
+  /** `mfa` is the server's X-MFA-Required value: the account itself is fine, it only needs a second factor. */
+  constructor(message: string, public readonly status = 0, public readonly mfa?: string) { super(message); this.name = 'CoreError'; }
 }
 export class CoreRequestStopped extends CoreError {
   constructor() { super(coreContent.assistant.stopped); this.name = 'CoreRequestStopped'; }
@@ -50,7 +51,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     if (!response.ok) {
       const detail = data && typeof data === 'object' && 'detail' in data ? data.detail : null;
       if (detail && typeof detail === 'object' && 'code' in detail && detail.code === 'workspace_changed') throw new WorkspaceScopeError();
-      throw new CoreError(statusMessage(response, typeof detail === 'string' ? detail : null), response.status);
+      throw new CoreError(statusMessage(response, typeof detail === 'string' ? detail : null), response.status, response.headers.get('X-MFA-Required') ?? undefined);
     }
     if (callerSignal?.aborted) throw new CoreRequestStopped();
     if (controller.signal.aborted) throw new CoreError(coreContent.errors.timeout);
