@@ -423,7 +423,7 @@
           "id": "recipients",
           "title": "4. Service providers and international processing",
           "body": [
-            "Current delivery uses an existing hosting server and Cloudflare delivery/security infrastructure. Emails use the operator’s Gmail service. The workspace uses local CPU retrieval; catalog inputs are not sent to a paid generative model API by the current core.",
+            "Current delivery uses an existing hosting server and Cloudflare delivery/security infrastructure. Emails use the operator’s Gmail service. The workspace uses local CPU retrieval first. When that finds no close match for a workspace question, the question and up to six short source passages from that workspace may be sent to OpenRouter, which passes them to an Anthropic model (Claude Haiku) that only chooses which passages answer; training-data collection is declined in each request. Account details such as email addresses are never sent. This check is capped per day and can be switched off by the operator. Uploaded files and catalogs are otherwise not sent to a generative model.",
             "Providers may process technical information internationally. This site does not claim EU-only hosting, an adequacy decision for every recipient, or an executed data-transfer agreement. Before accepting real merchant personal data, provider roles, contracts and any required transfer safeguards must be established."
           ]
         },

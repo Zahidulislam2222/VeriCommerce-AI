@@ -386,7 +386,17 @@ class RetrievalEngine:
             for identity in pair:
                 if identity is not None and identity in by_id and identity not in order:
                     order.append(identity)
-        return [citation(by_id[identity]) for identity in order[: self.settings.verifier_max_candidates]]
+        chosen = [citation(by_id[identity]) for identity in order[: self.settings.verifier_max_candidates]]
+        # A variant shares its parent's name; its subtitle ("Blue / Large") tells the check which
+        # product a passage is about. It is removed again before anything is shown.
+        subtitles = {
+            row["id"]: row["subtitle"] or ""
+            for row in db.execute(
+                "SELECT id,fields->>'subtitle' AS subtitle FROM products WHERE tenant_id=%s AND id=ANY(%s)",
+                (tenant_id, list({c["product_id"] for c in chosen})),
+            ).fetchall()
+        }
+        return [{**c, "product_subtitle": subtitles.get(c["product_id"], "")} for c in chosen]
 
     def abstention(self) -> dict[str, Any]:
         return {

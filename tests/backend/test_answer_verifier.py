@@ -77,8 +77,8 @@ def ask(client: TestClient, question: str) -> dict[str, Any]:
 def offered(provider: Provider) -> list[str]:
     """Passage texts as the model saw them, in label order."""
     content = provider.requests[0]["json"]["messages"][1]["content"]
-    lines = [line for line in content.splitlines() if re.match(r"P[0-9]+: ", line)]
-    return [json.loads(line.split(": ", 1)[1]) for line in lines]
+    found = [re.fullmatch(r'P[0-9]+ \(product "[^"]*"\): (".*")', line) for line in content.splitlines()]
+    return [json.loads(match.group(1)) for match in found if match]
 
 
 def test_a_picked_passage_answers_with_its_own_words(settings: Any, monkeypatch: Any) -> None:
@@ -89,7 +89,10 @@ def test_a_picked_passage_answers_with_its_own_words(settings: Any, monkeypatch:
         expect(not result["abstained"], result)
         expect(result["method"] == "extractive_source_quotes_model_checked", result["method"])
         texts = offered(provider)
-        expect(len(result["citations"]) == 1 and result["citations"][0]["text"] == texts[0], result)
+        expect(len(result["citations"]) == 1 and result["citations"][0]["text"].startswith(texts[0]), result)
+        expect("product_subtitle" not in result["citations"][0], "internal fields are never shown")
+        named = f'(product "{result["citations"][0]["product_name"]}'
+        expect(named in provider.requests[0]["json"]["messages"][1]["content"], "passages name their product")
         expect(result["answer"].startswith("“" + texts[0] + "”"), result["answer"])
         body = provider.requests[0]["json"]
         expect(body["provider"] == {"data_collection": "deny"} and body["temperature"] == 0, body)
@@ -182,3 +185,60 @@ def test_enabled_check_requires_complete_https_configuration(settings: Any) -> N
         values = {**base, **configured(settings).model_dump(), **changes}
         with pytest.raises(ValueError):
             Settings(**values)
+
+
+def test_each_passage_is_cut_to_the_configured_size(settings: Any, monkeypatch: Any) -> None:
+    provider = Provider('{"answer": []}')
+    monkeypatch.setattr(verifier.httpx, "post", provider)
+    with session(configured(settings, verifier_max_passage_chars=100)) as client:
+        ask(client, DECLINED)
+        expect(provider.requests and all(len(text) <= 100 for text in offered(provider)), offered(provider))
+
+
+def test_the_daily_cost_cap_stops_calls(settings: Any, monkeypatch: Any) -> None:
+    provider = Provider('{"answer": []}')  # each reply reports $0.00009
+    monkeypatch.setattr(verifier.httpx, "post", provider)
+    with session(configured(settings, verifier_daily_cost_usd=0.0001)) as client:
+        for _ in range(4):
+            expect(ask(client, DECLINED)["abstained"], "declines")
+        expect(
+            len(provider.requests) == 2, f"{len(provider.requests)} calls; the second crossed the cost cap"
+        )
+
+
+def test_one_workspace_cannot_spend_the_shared_allowance(settings: Any, monkeypatch: Any) -> None:
+    provider = Provider('{"answer": []}')
+    monkeypatch.setattr(verifier.httpx, "post", provider)
+    with session(configured(settings, verifier_workspace_hourly_cap=2)) as client:
+        for _ in range(4):
+            expect(ask(client, DECLINED)["abstained"], "declines, never a rate-limit error")
+        expect(len(provider.requests) == 2, f"{len(provider.requests)} calls past a workspace share of 2")
+
+
+@pytest.mark.parametrize("cost", ["NaN", "Infinity", 1e30, -5])
+def test_an_odd_reported_cost_never_breaks_the_answer(settings: Any, monkeypatch: Any, cost: Any) -> None:
+    def reply(url: str, json: dict[str, Any], headers: dict[str, str], timeout: float) -> Any:
+        head = '{"choices": [{"message": {"content": "{\\"answer\\": []}"}}], "usage": {"cost": '
+        body = head + str(cost) + "}}"
+        return httpx.Response(200, request=httpx.Request("POST", url), content=body.encode())
+
+    monkeypatch.setattr(verifier.httpx, "post", reply)
+    with session(configured(settings)) as client:
+        expect(ask(client, DECLINED)["abstained"], "declines")
+        with transaction(settings) as db:
+            spent = verifier.usage(db)["cost_usd_today"]
+        expect(0 <= spent <= verifier.MAX_REPORTED_COST_USD, spent)
+
+
+def test_a_broken_prompt_file_keeps_the_decline_and_fails_startup(settings: Any, tmp_path: Any) -> None:
+    broken = tmp_path / "verifier.json"
+    broken.write_text('{"system": "s", "user": "{question} {unknown}", "passage": "{label}"}')
+    config = configured(settings, verifier_prompt_path=broken)
+    expect(verifier.ask(config, "q", [{"text": "t", "product_name": "p"}]) == ([], 0.0), "no exception")
+    with pytest.raises(KeyError):
+        verifier.prompt(config)
+    options = tmp_path / "options.json"
+    template = json.loads(settings.verifier_prompt_path.read_text())
+    options.write_text(json.dumps({**template, "request_options": {"models": ["other/model"]}}))
+    with pytest.raises(ValueError):
+        verifier.prompt(configured(settings, verifier_prompt_path=options))

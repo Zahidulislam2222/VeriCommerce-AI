@@ -36,6 +36,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or get_settings()
     configure_logging(config, "api")
     engine = RetrievalEngine(config)
+    if config.verifier_enabled:
+        verifier.prompt(config)  # a broken prompt file fails startup, not a visitor's request
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -205,16 +207,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not result["abstained"] or not declined:
             return result
         # Second check, only after a strict decline. The paid call runs outside any transaction,
-        # and every failure keeps the decline.
+        # and every failure keeps the decline. A workspace's hourly share comes first, so one
+        # visitor cannot spend the day's allowance for everyone.
+        try:
+            with transaction(config, tenant_id) as db:
+                rate_limit(
+                    db, "verifier:" + tenant_id, "verifier", config.verifier_workspace_hourly_cap, hour=True
+                )
+        except HTTPException:
+            return result
         with transaction(config) as db:
-            if not verifier.reserve(db, config):
-                return result
+            day = verifier.reserve(db, config)
+        if day is None:
+            return result
         picked, cost = verifier.ask(config, body.query, declined)
         with transaction(config, tenant_id) as db:
-            verifier.record_cost(db, cost)
+            verifier.record_cost(db, day, cost)
             # Evidence may have changed during the call: quote only passages that are still current.
             current = {str(p["passage_id"]) for p in repository.current_passages(db, tenant_id)}
-        chosen = [declined[i] for i in picked if declined[i]["passage_id"] in current]
+        chosen = [
+            {key: value for key, value in declined[i].items() if key != "product_subtitle"}
+            for i in picked
+            if declined[i]["passage_id"] in current
+        ]
         if not chosen:
             return result
         return engine.quoted(chosen, engine.policy["checked_answer_method"])

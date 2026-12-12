@@ -200,6 +200,9 @@ class Settings(BaseSettings):
     verifier_model: str | None = None
     verifier_api_key: SecretStr | None = None
     verifier_daily_cap: int = Field(default=500, ge=1, le=5000)
+    verifier_daily_cost_usd: float = Field(default=0.045, gt=0, le=5)
+    verifier_workspace_hourly_cap: int = Field(default=40, ge=1, le=1000)
+    verifier_max_passage_chars: int = Field(default=600, ge=100, le=4000)
     verifier_max_candidates: int = Field(default=6, ge=1, le=12)
     verifier_max_output_tokens: int = Field(default=60, ge=10, le=400)
     verifier_timeout_seconds: float = Field(default=6.0, gt=0, le=20)

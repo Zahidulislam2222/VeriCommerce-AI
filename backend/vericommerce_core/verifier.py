@@ -2,15 +2,22 @@
 
 The strict word-coverage rule decides first. Only when it declines does this module ask a small
 model which of a few already-scoped candidate passages directly answers the question. The model
-may only pick passage ids; the answer stays the passages' own words with their citations.
-Every failure (disabled, cap reached, timeout, bad output) leaves the strict decision in place.
+may only pick passage labels; the answer stays the passages' own words with their citations.
+Every failure (disabled, a cap reached, timeout, bad output or configuration) leaves the strict
+decision in place.
+
+Spending is bounded three ways: checks per day, reported cost per day, and the size of each
+request (characters per passage and passages per check). One workspace may use only an hourly
+share, so a single visitor cannot spend the whole day's allowance.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +28,12 @@ from .database import Connection
 from .observability import log
 from .settings import Settings
 
+# Provider request fields the prompt file may set. Everything else, notably a fallback model
+# list or streaming, would change which model is billed or how the reply arrives.
+ALLOWED_REQUEST_OPTIONS = frozenset({"reasoning", "response_format", "stop"})
+# A single check costs a fraction of a cent; anything above this is a provider reporting error.
+MAX_REPORTED_COST_USD = 1.0
+
 
 class VerifierPrompt(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -28,29 +41,41 @@ class VerifierPrompt(BaseModel):
     user: str = Field(min_length=1, max_length=4000)
     passage: str = Field(min_length=1, max_length=400)
     # Provider request options, e.g. turning off hidden reasoning, which otherwise spends the
-    # whole output budget and returns no answer. They can never replace the fields set below.
+    # whole output budget and returns no answer. They can never replace the fields set in ask().
     request_options: dict[str, Any] = Field(default_factory=dict)
 
 
 def prompt(settings: Settings) -> VerifierPrompt:
-    return VerifierPrompt.model_validate_json(Path(settings.verifier_prompt_path).read_text())
+    """The validated prompt file; also called at startup so a broken file fails the deploy."""
+    template = VerifierPrompt.model_validate_json(Path(settings.verifier_prompt_path).read_text())
+    unknown = set(template.request_options) - ALLOWED_REQUEST_OPTIONS
+    if unknown:
+        raise ValueError("Unsupported answer-check request options: " + ", ".join(sorted(unknown)))
+    # Every placeholder must be one the code fills, so formatting can never fail at request time.
+    template.passage.format(label="P1", product="x", text="x")
+    template.user.format(question="x", passages="x")
+    return template
 
 
-def reserve(db: Connection, settings: Settings) -> bool:
-    """Count one check against today's cap atomically; False when the cap is reached."""
+def reserve(db: Connection, settings: Settings) -> date | None:
+    """Count one check against today's caps atomically; the day counted, or None at a cap."""
     row = db.execute(
         "INSERT INTO assistant_verifier_usage(day,checks) VALUES(current_date,1) "
         "ON CONFLICT(day) DO UPDATE SET checks=assistant_verifier_usage.checks+1 "
-        "WHERE assistant_verifier_usage.checks<%s RETURNING checks",
-        (settings.verifier_daily_cap,),
+        "WHERE assistant_verifier_usage.checks<%s AND assistant_verifier_usage.cost_microusd<%s "
+        "RETURNING day",
+        (settings.verifier_daily_cap, round(settings.verifier_daily_cost_usd * 1_000_000)),
     ).fetchone()
-    return row is not None
+    return row["day"] if row else None
 
 
-def record_cost(db: Connection, cost_usd: float) -> None:
+def record_cost(db: Connection, day: date, cost_usd: float) -> None:
+    """Add a reported cost to the day the check was counted on (a call may cross midnight)."""
+    if not math.isfinite(cost_usd) or cost_usd < 0:
+        cost_usd = 0.0
+    micro = round(min(cost_usd, MAX_REPORTED_COST_USD) * 1_000_000)
     db.execute(
-        "UPDATE assistant_verifier_usage SET cost_microusd=cost_microusd+%s WHERE day=current_date",
-        (max(0, round(cost_usd * 1_000_000)),),
+        "UPDATE assistant_verifier_usage SET cost_microusd=cost_microusd+%s WHERE day=%s", (micro, day)
     )
 
 
@@ -64,14 +89,25 @@ def usage(db: Connection) -> dict[str, Any]:
     }
 
 
+def product_name(candidate: dict[str, Any]) -> str:
+    name = str(candidate.get("product_name") or "")
+    subtitle = str(candidate.get("product_subtitle") or "")
+    return f"{name} ({subtitle})" if subtitle else name
+
+
 def build_messages(
-    settings: Settings, question: str, candidates: list[dict[str, Any]]
+    settings: Settings, template: VerifierPrompt, question: str, candidates: list[dict[str, Any]]
 ) -> list[dict[str, str]]:
-    template = prompt(settings)
-    # Passages and question are data. Ids are short local labels, so the model never sees or echoes
-    # database identifiers, and anything it returns outside those labels is ignored.
+    # Passages and question are data. Labels are short and local, so the model never sees or
+    # echoes database identifiers, and anything it returns outside those labels is ignored. Each
+    # passage names its product, so the model can tell which product a passage is about.
+    limit = settings.verifier_max_passage_chars
     blocks = "\n".join(
-        template.passage.format(label=f"P{index}", text=json.dumps(c["text"], ensure_ascii=False))
+        template.passage.format(
+            label=f"P{index}",
+            product=json.dumps(product_name(c), ensure_ascii=False),
+            text=json.dumps(c["text"][:limit], ensure_ascii=False),
+        )
         for index, c in enumerate(candidates, start=1)
     )
     return [
@@ -111,16 +147,17 @@ def ask(settings: Settings, question: str, candidates: list[dict[str, Any]]) -> 
     key, url = settings.verifier_api_key, settings.verifier_url
     if key is None or url is None or not candidates:
         return [], 0.0
-    body = {
-        **prompt(settings).request_options,
-        "model": settings.verifier_model,
-        "messages": build_messages(settings, question, candidates),
-        "max_tokens": settings.verifier_max_output_tokens,
-        "temperature": 0,
-        "provider": {"data_collection": "deny"},
-        "usage": {"include": True},
-    }
     try:
+        template = prompt(settings)
+        body = {
+            **template.request_options,
+            "model": settings.verifier_model,
+            "messages": build_messages(settings, template, question, candidates),
+            "max_tokens": settings.verifier_max_output_tokens,
+            "temperature": 0,
+            "provider": {"data_collection": "deny"},
+            "usage": {"include": True},
+        }
         response = httpx.post(
             url,
             json=body,
@@ -131,7 +168,8 @@ def ask(settings: Settings, question: str, candidates: list[dict[str, Any]]) -> 
         data = response.json()
         content = data["choices"][0]["message"]["content"] or ""
         cost = float((data.get("usage") or {}).get("cost") or 0.0)
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as error:
+    except (httpx.HTTPError, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+        # ValueError covers JSON and pydantic validation errors and a broken prompt template.
         log(logging.WARNING, "assistant.verifier_unavailable", error=type(error).__name__)
         return [], 0.0
     return parse_pick(str(content), len(candidates)), cost
