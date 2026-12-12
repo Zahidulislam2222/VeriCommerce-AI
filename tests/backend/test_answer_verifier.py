@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import httpx
+import psycopg
 import pytest
 from checks import expect
 from fastapi.testclient import TestClient
@@ -43,10 +44,19 @@ def session(config: Any) -> Iterator[TestClient]:
     with TestClient(
         create_app(config), base_url="https://testserver", headers={"Origin": "https://testserver"}
     ) as client:
-        assert client.post("/api/session", json={}).status_code == 200
+        created = client.post("/api/session", json={})
+        assert created.status_code == 200, created.text
         with transaction(config) as db:
             db.execute("DELETE FROM assistant_verifier_usage")
-        yield client
+        try:
+            yield client
+        finally:
+            # Release the demo workspace slot, so later tests are not refused for want of one.
+            with psycopg.connect(config.migration_database_url.get_secret_value(), autocommit=True) as db:
+                db.execute(
+                    "UPDATE demo_sessions SET expires_at=now()-interval '1 second' WHERE tenant_id=%s",
+                    (created.json()["tenant_id"],),
+                )
 
 
 class Provider:
