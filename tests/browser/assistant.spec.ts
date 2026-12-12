@@ -10,7 +10,7 @@ function deferred() { let resolve!: () => void; const promise = new Promise<void
 async function contract(page: Page) {
   const state = { user: 'account-a', products: structuredClone(fixture.products), requests: [] as { query: string; product_id?: string }[],
     holdProducts: undefined as Promise<void> | undefined, productsStarted: deferred(), holdAnswer: undefined as Promise<void> | undefined,
-    version: 1, answerError: false, citationProducts: [fixture.products[0].id],
+    version: 1, answerError: false, method: 'extractive_source_quotes', citationProducts: [fixture.products[0].id],
     holdAccount: undefined as Promise<void> | undefined, accountStarted: deferred(), accountError: false, logoutCalls: 0,
     holdSession: undefined as Promise<void> | undefined, sessionStarted: deferred(), sessionTenant: 'tenant-a', sessionCreates: 0, protectedScopes: [] as string[], tenant: 'tenant-a',
     holdLogout: undefined as Promise<void> | undefined, logoutStarted: deferred() };
@@ -37,7 +37,7 @@ async function contract(page: Page) {
       const body = req.postDataJSON() as { query: string; product_id?: string }; state.requests.push(body);
       const hold = state.holdAnswer; state.holdAnswer = undefined; if (hold) await hold;
       if (state.answerError) { await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'Evidence service unavailable' }) }).catch(() => undefined); return; }
-      data = { answer: `Revision ${state.version}: Current quotation for ${body.query}`, abstained: false, method: 'extractive_source_quotes', citations: state.citationProducts.map((id) => ({ passage_id: `passage-${id}`, product_id: id, product_name: fixture.products.find((product) => product.id === id)?.name || 'Unavailable product', source_id: fixture.sources[0].id, source_name: fixture.sources[0].name, source_version: fixture.sources[0].version, page: '1', text: 'Current product evidence.' })) };
+      data = { answer: `Revision ${state.version}: Current quotation for ${body.query}`, abstained: false, method: state.method, citations: state.citationProducts.map((id) => ({ passage_id: `passage-${id}`, product_id: id, product_name: fixture.products.find((product) => product.id === id)?.name || 'Unavailable product', source_id: fixture.sources[0].id, source_name: fixture.sources[0].name, source_version: fixture.sources[0].version, page: '1', text: 'Current product evidence.' })) };
     } else { await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'Test service unavailable' }) }); return; }
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Workspace-ID': req.headers()['x-workspace-id'] || '' }, body: JSON.stringify(data) }).catch(() => undefined);
   });
@@ -237,4 +237,16 @@ test('contract observed expired account clears private questions before cookie r
   await expect(page.locator('.core-question-history')).toHaveCount(0);
   await expect(page.locator('#core-question')).toBeEmpty();
   expect(state.logoutCalls).toBe(1);
+});
+
+test('contract an answer chosen by the outside AI check says so; a strict answer does not', async ({ page }) => {
+  const state = await contract(page);
+  await expect(page.locator('.core-assistant-intro')).toContainText('an outside AI model may check');
+  await submit(page, 'strict match');
+  await expect(page.locator('.core-answer-text')).toContainText('strict match');
+  await expect(page.getByTestId('checked-answer-note')).toHaveCount(0);
+  state.method = 'extractive_source_quotes_model_checked';
+  await submit(page, 'paraphrased question');
+  await expect(page.locator('.core-answer-text')).toContainText('paraphrased question');
+  await expect(page.getByTestId('checked-answer-note')).toHaveText('An outside AI model chose these quotations because your wording did not match a source closely. Check that they answer your question.');
 });

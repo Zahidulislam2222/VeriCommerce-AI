@@ -18,6 +18,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import verifier
 from .database import TENANT_TABLES, check_runtime_role, transaction
 from .observability import log
 from .retrieval import RetrievalEngine
@@ -125,6 +126,7 @@ def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
         jobs: dict[str, Any] | None = None
         heartbeat_age = backup_age = None
         paused: bool | None = None
+        checks: dict[str, Any] | None = None
         try:
             with transaction(config) as db:
                 row = db.execute("SELECT * FROM ops_job_summary()").fetchone()
@@ -139,6 +141,7 @@ def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
                 ).fetchone()
                 backup_age = float(backup["age"]) if backup and backup["age"] is not None else None
                 paused = publishing_paused(db)
+                checks = verifier.usage(db)
         except Exception:
             jobs = None
         return {
@@ -152,4 +155,9 @@ def install(app: FastAPI, config: Settings, engine: RetrievalEngine) -> None:
             "worker_heartbeat_age_seconds": heartbeat_age,
             "backup_age_seconds": backup_age,
             "publishing": {"enabled": config.publishing_enabled, "paused": paused},
+            "answer_check": {
+                "enabled": config.verifier_enabled,
+                "daily_cap": config.verifier_daily_cap,
+                "usage": checks,
+            },
         }

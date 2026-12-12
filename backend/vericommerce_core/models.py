@@ -34,6 +34,7 @@ class EvidencePolicy(StrictModel):
     api_service_name: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_-]{1,80}$")]
     store: ShortText
     answer_method: ShortText
+    checked_answer_method: ShortText
     draft_method: ShortText
     abstention: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
     draft_heading: ShortText

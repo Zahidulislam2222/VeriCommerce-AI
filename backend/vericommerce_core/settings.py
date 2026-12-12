@@ -194,6 +194,19 @@ class Settings(BaseSettings):
     publisher_client_secret: SecretStr | None = None
     publish_preview_seconds: int = Field(default=900, ge=60, le=3600)
     publish_max_value_chars: int = Field(default=60000, ge=1000, le=500000)
+    # Paid answer check (owner-approved 2026-12-12): asked only after the strict rule declines.
+    verifier_enabled: bool = False
+    verifier_url: str | None = None
+    verifier_model: str | None = None
+    verifier_api_key: SecretStr | None = None
+    verifier_daily_cap: int = Field(default=500, ge=1, le=5000)
+    verifier_daily_cost_usd: float = Field(default=0.045, gt=0, le=5)
+    verifier_workspace_hourly_cap: int = Field(default=40, ge=1, le=1000)
+    verifier_max_passage_chars: int = Field(default=600, ge=100, le=4000)
+    verifier_max_candidates: int = Field(default=6, ge=1, le=12)
+    verifier_max_output_tokens: int = Field(default=60, ge=10, le=400)
+    verifier_timeout_seconds: float = Field(default=6.0, gt=0, le=20)
+    verifier_prompt_path: Path = Path(__file__).resolve().parents[1] / "data" / "verifier.json"
 
     def mfa_key_list(self) -> list[str]:
         """`VC_MFA_ENCRYPTION_KEY` as keys, newest first; the one parser for every caller."""
@@ -215,6 +228,7 @@ class Settings(BaseSettings):
             "ops_publishing_token_sha256",
             "smtp_password",
             "publisher_client_secret",
+            "verifier_api_key",
         ):
             value = getattr(self, name)
             if value is not None and not value.get_secret_value():
@@ -226,6 +240,8 @@ class Settings(BaseSettings):
             "smtp_sender",
             "publisher_shop",
             "publisher_client_id",
+            "verifier_url",
+            "verifier_model",
         ):
             if getattr(self, name) == "":
                 setattr(self, name, None)
@@ -273,6 +289,11 @@ class Settings(BaseSettings):
                 raise ValueError("Enabled publishing requires the store and the publisher app's credentials")
             if not re.fullmatch(r"20[0-9]{2}-(01|04|07|10)", self.shopify_api_version):
                 raise ValueError("Shopify API version must be a pinned stable quarter")
+        if self.verifier_enabled:
+            if not all((self.verifier_url, self.verifier_model, self.verifier_api_key)):
+                raise ValueError("The enabled answer check requires its URL, model and API key")
+            if urlsplit(self.verifier_url or "").scheme != "https":
+                raise ValueError("The answer check must use an HTTPS endpoint")
         if self.embedding_enabled:
             fields = (
                 self.embedding_model,
