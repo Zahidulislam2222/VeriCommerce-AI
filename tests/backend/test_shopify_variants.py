@@ -257,3 +257,16 @@ def test_a_refresh_rewrites_records_imported_in_the_older_json_format(settings: 
                 "SELECT payload->>'evidence_format' AS f FROM shopify_records WHERE tenant_id=%s", (tenant,)
             ).fetchone()
         assert row and row["f"] == "2", row
+
+
+def test_a_same_timestamp_product_never_undoes_a_deletion(settings: Any) -> None:
+    config = support.configured(settings)
+    with support.browser(config) as client:
+        initialize(client, config, multiple())
+        event = datetime.now(UTC) + timedelta(seconds=1)
+        deletion = support.webhook(client, "products/delete", {"id": 123}, at=event)
+        assert deletion.status_code == 200 and deletion.json()["applied"], deletion.text
+        record = {"id": 123, "title": "Test product", "body_html": "Back", "updated_at": event.isoformat()}
+        same = support.webhook(client, "products/update", record, at=event)
+        assert same.status_code == 200 and not same.json()["applied"], same.text
+        assert client.get("/api/products").json()["products"] == []

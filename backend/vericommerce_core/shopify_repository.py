@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -177,16 +178,35 @@ def normalized(payload: dict[str, Any]) -> dict[str, Any]:
 EVIDENCE_FORMAT = 2
 
 
-def readable(kind: str, item: dict[str, Any]) -> str:
-    """Store records as plain sentences: a draft or answer quotes passages verbatim."""
+# Shopify names the only variant of a product without options "Default Title" (option "Title").
+DEFAULT_VARIANT_TITLE = "Default Title"
+# Image alt text is the merchant's description, not an observation: never product copy.
+MEDIA_LABEL = "Unverified media metadata"
+
+
+def clean(value: Any) -> str:
+    return " ".join(str(value or "").split())
+
+
+def readable(kind: str, item: dict[str, Any], wording: dict[str, str]) -> str:
+    """Store records as plain sentences, because drafts and answers quote passages verbatim.
+    A record that says nothing a reader can use (Shopify's default variant, an image without
+    alt text) becomes no passage at all."""
     if kind == "variants":
-        options = "; ".join(f"{o['name']}: {o['value']}" for o in item.get("selectedOptions", []))
-        title = item.get("title") or ""
-        text = "Variant" + (f" {title}" if title else "") + (f" ({options})" if options else "")
-        return text + (f", SKU {item['sku']}" if item.get("sku") else "") + "."
-    alt = " ".join(str(item.get("alt") or "").split())
-    # An image without alt text carries only identifiers, which are not evidence a reader can use.
-    return f"Store image description (unverified): {alt}" if alt else ""
+        title = clean(item.get("title"))
+        title = "" if title == DEFAULT_VARIANT_TITLE else title
+        options = "; ".join(
+            f"{clean(o.get('name'))}: {clean(o.get('value'))}"
+            for o in item.get("selectedOptions") or []
+            if clean(o.get("name")) and clean(o.get("value")) not in ("", DEFAULT_VARIANT_TITLE)
+        )
+        sku = clean(item.get("sku"))
+        if not (title or options or sku):
+            return ""
+        text = wording["variant"] + (f" {title}" if title else "") + (f" ({options})" if options else "")
+        return text + (f", {wording['sku']} {sku}" if sku else "") + "."
+    alt = clean(item.get("alt"))
+    return f"{wording['image']}: {alt}" if alt else ""
 
 
 def source_id(number: str) -> str:
@@ -264,9 +284,10 @@ def apply_record(
             claims.append(
                 {"label": "Catalog description", "value": mapped["title"], "passage": mapped["description"]}
             )
-        for label, key in (("Catalog variant", "variants"), ("Unverified media metadata", "media")):
+        wording = json.loads(settings.policy_path.read_text())["store_evidence_wording"]
+        for label, key in (("Catalog variant", "variants"), (MEDIA_LABEL, "media")):
             for item in mapped[key]:
-                passage = readable(key, item)
+                passage = readable(key, item, wording)
                 if not passage:
                     continue
                 if len(passage) > 4000:

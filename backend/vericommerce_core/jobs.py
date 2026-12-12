@@ -64,19 +64,20 @@ def create_draft(
         raise ValueError("No current evidence for that product")
     from .intelligence import inspect_claims
 
-    inspection = inspect_claims(passages, settings)
+    policy = json.loads(settings.policy_path.read_text())
+    # Unverified observations stay searchable but never become product copy.
+    excluded = {label.casefold() for label in policy.get("draft_excluded_labels", [])}
+    drafted = [p for p in passages if p["label"].casefold() not in excluded]
+    if not drafted:
+        raise ValueError("No verified evidence for that product to draft from")
+    # Only the text that will be drafted is checked: excluded passages never reach the copy.
+    inspection = inspect_claims(drafted, settings)
     if inspection["contradictions"] or inspection["blocked_claims"]:
         raise ValueError("Conflicting or critical unsupported claims require human reconciliation")
-    policy = json.loads(settings.policy_path.read_text())
     from .uploads import policy as intelligence_policy
 
     formats = intelligence_policy(settings)["draft_formats"]
     selected_kind = kind or formats["default"]
-    # Unverified observations stay searchable but never become product copy.
-    excluded = set(policy.get("draft_excluded_labels", []))
-    drafted = [p for p in passages if p["label"] not in excluded]
-    if not drafted:
-        raise ValueError("No verified evidence for that product to draft from")
     if selected_kind == "faq":
         text = drafted[0]["product_name"] + "\n" + formats["faq_heading"] + "\n\n"
         text += "\n\n".join(
