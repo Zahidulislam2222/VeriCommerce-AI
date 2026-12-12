@@ -121,8 +121,11 @@ def build_messages(
     ]
 
 
-def parse_pick(content: str, count: int) -> list[int]:
-    """Indexes (0-based) of picked candidates; anything malformed picks nothing."""
+def parse_pick(content: str, count: int, max_parts: int) -> list[int]:
+    """Indexes (0-based) of picked candidates. The model lists each part of the question with the
+    labels that answer it; a pick counts only when every part is answered, so a quotation that
+    covers half of a two-part question never looks like a full answer. Anything malformed picks
+    nothing."""
     match = re.search(r"\{.*\}", content, re.S)
     if not match:
         return []
@@ -130,16 +133,26 @@ def parse_pick(content: str, count: int) -> list[int]:
         data = json.loads(match.group(0))
     except ValueError:
         return []
-    picked = data.get("answer") if isinstance(data, dict) else None
-    if not isinstance(picked, list):
+    parts = data.get("parts") if isinstance(data, dict) else None
+    if not isinstance(parts, list) or not parts or len(parts) > max_parts:
         return []
     result: list[int] = []
-    for label in picked:
-        if isinstance(label, str) and re.fullmatch(r"P[1-9][0-9]?", label):
-            index = int(label[1:]) - 1
-            if 0 <= index < count and index not in result:
-                result.append(index)
-    return result[:count]
+    for part in parts:
+        labels = part.get("answered_by") if isinstance(part, dict) else None
+        if not isinstance(labels, list):
+            return []
+        covered = [index for index in map(label_index, labels) if index is not None and index < count]
+        if not covered:
+            return []
+        result.extend(index for index in covered if index not in result)
+    # Quote in retrieval order, whatever order the model named them in.
+    return sorted(result)
+
+
+def label_index(label: Any) -> int | None:
+    if isinstance(label, str) and re.fullmatch(r"P[1-9][0-9]?", label):
+        return int(label[1:]) - 1
+    return None
 
 
 def ask(settings: Settings, question: str, candidates: list[dict[str, Any]]) -> tuple[list[int], float]:
@@ -166,10 +179,28 @@ def ask(settings: Settings, question: str, candidates: list[dict[str, Any]]) -> 
         )
         response.raise_for_status()
         data = response.json()
-        content = data["choices"][0]["message"]["content"] or ""
+        choice = data["choices"][0]
+        content = choice["message"]["content"] or ""
+        if choice.get("finish_reason") == "length":
+            # A cut-off reply never parses, so it declines; log it so a too-small budget shows.
+            log(logging.WARNING, "assistant.verifier_reply_cut")
         cost = float((data.get("usage") or {}).get("cost") or 0.0)
-    except (httpx.HTTPError, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        AttributeError,
+        RecursionError,
+    ) as error:
         # ValueError covers JSON and pydantic validation errors and a broken prompt template.
         log(logging.WARNING, "assistant.verifier_unavailable", error=type(error).__name__)
         return [], 0.0
-    return parse_pick(str(content), len(candidates)), cost
+    try:
+        return parse_pick(str(content), len(candidates), settings.verifier_max_question_parts), cost
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError) as error:
+        # The call was made and may have been charged: keep its cost, pick nothing.
+        log(logging.WARNING, "assistant.verifier_reply_unusable", error=type(error).__name__)
+        return [], cost

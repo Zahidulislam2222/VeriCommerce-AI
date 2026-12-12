@@ -225,10 +225,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             verifier.record_cost(db, day, cost)
             # Evidence may have changed during the call: quote only passages that are still current.
             current = {str(p["passage_id"]) for p in repository.current_passages(db, tenant_id)}
+        # Each picked passage may answer a different part of the question, so if any of them
+        # changed during the call the rest could be a half answer: decline instead.
+        if any(declined[i]["passage_id"] not in current for i in picked):
+            return result
         chosen = [
-            {key: value for key, value in declined[i].items() if key != "product_subtitle"}
-            for i in picked
-            if declined[i]["passage_id"] in current
+            {key: value for key, value in declined[i].items() if key != "product_subtitle"} for i in picked
         ]
         if not chosen:
             return result
