@@ -999,6 +999,17 @@ def test_a_refresh_retires_products_deleted_in_the_store(setup: Any) -> None:
     again = client.post("/api/publishing/import", json={})
     expect(again.status_code == 200 and again.json()["retired"] == 0, "retiring is idempotent: " + again.text)
     expect(store.writes == [], "nothing was written to the store")
+    overview = client.get("/api/overview").json()
+    listed = client.get("/api/products").json()["products"]
+    expect(
+        overview["products"] == len(listed),
+        f"the overview counts current products only: {overview} vs {len(listed)}",
+    )
+    sources = client.get("/api/sources").json()["sources"]
+    expect(
+        overview["sources"] == len(sources),
+        f"the overview counts current sources only: {overview} vs {len(sources)}",
+    )
 
 
 def tombstoned(settings: Any, tenant: str, product_id: str) -> bool:
