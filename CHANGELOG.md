@@ -2,6 +2,13 @@
 
 Dates describe recorded engineering work. Deployment and publication claims require the linked evidence; future roadmap items are not completed features.
 
+## Unreleased (on `main`, deployed as `20261212-phase10-07`) — 2026-12-12
+
+- Optional paid answer check after the assistant's strict decline (`VC_VERIFIER_*`, off by default): the model only picks among capped in-scope passages; answers stay verbatim quotes with method `extractive_source_quotes_model_checked`. Migration `010_assistant_verifier.sql` adds a per-day usage table. Additive API change: a new `method` value; such answers ignore `limit` and their citations carry no `score`.
+- Imported Shopify variants and images become readable sentences, not JSON; Shopify's placeholder variant leaves no text; unverified image descriptions never enter drafts; records in the old format are rewritten by the next refresh.
+- Two-step sign-in shows the code form after a password sign-in; the sign-in/sign-up toggle keeps the password and names the mode.
+- Email confirmation and reset links open the account view.
+
 ## 0.3.0 — 2026-12-11
 
 Source release for phases 6–10 of the [build plan](docs/BUILD-PLAN.md). What is deployed, and what was verified where, is in the README's current-release paragraph and [release readiness](docs/RELEASE-READINESS.md); this entry describes the source.
