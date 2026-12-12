@@ -2,7 +2,11 @@
 
 Dates describe recorded engineering work. Deployment and publication claims require the linked evidence; future roadmap items are not completed features.
 
-## Unreleased — 2026-12-13 (to be deployed as `20261213-phase10-10`)
+## Unreleased — 2026-12-13 (to be deployed as `20261213-phase10-11`)
+
+- Store catalog: a product without options is listed once. Shopify gives such a product one placeholder variant ("Default Title"), which was also added as a second product with the same name. Store evidence format 3: the next refresh rewrites existing records and retires those duplicates.
+
+## `20261213-phase10-10` — 2026-12-13
 
 - Publishing: refreshing the store catalog now retires products that were deleted in the store (a complete store read no longer lists them), using the same path as a store delete notification. Their approved drafts become stale and cannot be published. A later complete read that lists the product again undoes the retirement; evidence kept from an earlier read-only store connection is not touched; an invalid catalog entry now fails the refresh instead of being skipped. Before this, deleted products stayed in the workspace as current evidence.
 
