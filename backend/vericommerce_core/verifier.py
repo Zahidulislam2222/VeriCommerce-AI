@@ -185,13 +185,22 @@ def ask(settings: Settings, question: str, candidates: list[dict[str, Any]]) -> 
             # A cut-off reply never parses, so it declines; log it so a too-small budget shows.
             log(logging.WARNING, "assistant.verifier_reply_cut")
         cost = float((data.get("usage") or {}).get("cost") or 0.0)
-    except (httpx.HTTPError, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+    except (
+        httpx.HTTPError,
+        OSError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        AttributeError,
+        RecursionError,
+    ) as error:
         # ValueError covers JSON and pydantic validation errors and a broken prompt template.
         log(logging.WARNING, "assistant.verifier_unavailable", error=type(error).__name__)
         return [], 0.0
     try:
         return parse_pick(str(content), len(candidates), settings.verifier_max_question_parts), cost
-    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError) as error:
         # The call was made and may have been charged: keep its cost, pick nothing.
         log(logging.WARNING, "assistant.verifier_reply_unusable", error=type(error).__name__)
         return [], cost

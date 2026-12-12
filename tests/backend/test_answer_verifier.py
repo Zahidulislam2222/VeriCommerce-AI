@@ -18,8 +18,10 @@ import pytest
 from checks import expect
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from vericommerce_core import verifier
+from vericommerce_core import repository, verifier
 from vericommerce_core.database import transaction
+from vericommerce_core.repository import citation
+from vericommerce_core.retrieval import RetrievalEngine
 
 DECLINED = "Is a USB-C power adapter included with the lamp?"
 ANSWERED = "What power input does the lamp use?"
@@ -303,3 +305,50 @@ def test_quotes_follow_retrieval_order_without_duplicates() -> None:
         verifier.parse_pick(five, 3, 4) == [] and verifier.parse_pick(five, 3, 5) == [0],
         "configured parts limit",
     )
+
+
+def test_a_passage_changed_during_the_check_declines_the_whole_answer(
+    settings: Any, monkeypatch: Any
+) -> None:
+    """Review of 2026-12-12: dropping only the changed passage could leave a half answer."""
+    provider = Provider(
+        '{"parts": [{"asks": "a", "answered_by": ["P1"]}, {"asks": "b", "answered_by": ["P2"]}]}'
+    )
+    monkeypatch.setattr(verifier.httpx, "post", provider)
+    real = repository.current_passages
+
+    def after_the_call(db: Any, tenant: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        rows = real(db, tenant, *args, **kwargs)
+        # The second offered passage is replaced while the model answers; the first stays.
+        second = offered(provider)[1]
+        return [row for row in rows if not row["text"].startswith(second)]
+
+    monkeypatch.setattr(repository, "current_passages", after_the_call)
+    # Offer two real in-scope passages (the embedding model is off in tests, so word matching
+    # alone would offer only one for this question).
+    monkeypatch.setattr(
+        RetrievalEngine,
+        "decline_candidates",
+        lambda self, db, tenant, passages, lexical, query: [citation(p) for p in passages[:2]],
+    )
+    with session(configured(settings)) as client:
+        result = ask(client, DECLINED)
+        expect(len(offered(provider)) >= 2, "two passages were offered")
+        expect(result["abstained"], f"half answer quoted: {result['answer'][:120]}")
+
+
+def test_a_cut_off_reply_declines_and_keeps_its_cost(settings: Any, monkeypatch: Any) -> None:
+    def reply(url: str, json: dict[str, Any], headers: dict[str, str], timeout: float) -> Any:
+        body = {
+            "choices": [
+                {"message": {"content": '{"parts": [{"asks": "a", "answ'}, "finish_reason": "length"}
+            ],
+            "usage": {"cost": 0.0002},
+        }
+        return httpx.Response(200, request=httpx.Request("POST", url), json=body)
+
+    monkeypatch.setattr(verifier.httpx, "post", reply)
+    with session(configured(settings)) as client:
+        expect(ask(client, DECLINED)["abstained"], "a cut-off reply declines")
+        with transaction(settings) as db:
+            expect(verifier.usage(db)["cost_usd_today"] == pytest.approx(0.0002), "its cost is still counted")
