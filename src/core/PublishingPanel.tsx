@@ -14,15 +14,17 @@ function statusLabel(status: string): string {
   return (text.statuses as Record<string, string>)[status] ?? status;
 }
 
-/** Visible text of stored HTML, rendered as plain text so store markup is never interpreted. */
-/** Elements that start a new line in the store's rendering, so the review keeps those breaks. */
+/** Elements the store renders on their own lines: the review breaks before and after each. */
 const BLOCKS = 'p,div,li,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre,tr,table';
 
-/** Store markup as the plain text shoppers read: line breaks and paragraphs kept, markup and links dropped. */
+/**
+ * Stored HTML as the plain text shoppers read, rendered as text so store markup is never interpreted:
+ * line breaks and paragraphs kept, markup and links dropped.
+ */
 function visible(html: string): string {
   const document = new DOMParser().parseFromString(html, 'text/html');
   document.body.querySelectorAll('br').forEach((element) => element.replaceWith('\n'));
-  document.body.querySelectorAll(BLOCKS).forEach((element) => element.append('\n\n'));
+  document.body.querySelectorAll(BLOCKS).forEach((element) => { element.before('\n\n'); element.append('\n\n'); });
   return (document.body.textContent ?? '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
