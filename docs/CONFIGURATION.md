@@ -2,7 +2,7 @@
 
 Operational values have one owner. Maintained content is data, credentials are protected secrets, and API/schema syntax is a compatibility contract.
 
-As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. API version remains 0.2.0. The patched 45-package runtime lock changes only `cryptography` from 46.0.6 to 50.0.2; CFFI stays 2.1.1. The verified Linux wheel uses OpenSSL 4.0.3. The actual running API/worker image independently matched all 45 runtime pins, including cryptography 50.0.2/OpenSSL 4.0.3. All 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. Prior connector/cloud results retain their individual scope in [release evidence](RELEASE-VERIFICATION.md).
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. API version was then 0.2.0; it is 0.3.0 since 2026-12-11 (`VC_API_VERSION`). The patched 45-package runtime lock changes only `cryptography` from 46.0.6 to 50.0.2; CFFI stays 2.1.1. The verified Linux wheel uses OpenSSL 4.0.3. The actual running API/worker image independently matched all 45 runtime pins, including cryptography 50.0.2/OpenSSL 4.0.3. All 46 actual public desktop/mobile checks passed; hosted quality/security passed on source `26b955`, with 143 backend/infrastructure, 11 Node and 80 browser checks. Prior connector/cloud results retain their individual scope in [release evidence](RELEASE-VERIFICATION.md).
 
 | Boundary | Owner | Treatment |
 |---|---|---|
@@ -74,6 +74,10 @@ The security candidate clean environment passed 143 checks and exact installed-v
 
 ## Current candidate limits
 
-The current source has 107 typed backend fields and exactly 107 unique matching example entries. `VC_AUDIT_PAGE_SIZE` and `VC_DOCUMENT_CHUNK_CHARS` move existing operational choices into that owner, preserving defaults of 50 events and 4,000 text characters. Public claim-value/passage maxima remain named schema constants; this does not change the API shape or migrate stored data. Final release evidence must bind the changed source.
+Version 0.3.0 has 177 typed backend fields and exactly 177 unique matching example entries (a release test enforces the match). `VC_AUDIT_PAGE_SIZE` and `VC_DOCUMENT_CHUNK_CHARS` move existing operational choices into that owner, preserving defaults of 50 events and 4,000 text characters. Public claim-value/passage maxima remain named schema constants; this does not change the API shape or migrate stored data. Final release evidence must bind the changed source.
 
 The Ask history limit, guidance-view allowlist and public help/contact routes live in `src/config.ts`; maintained guidance and privacy wording live in validated `src/data/core.json`. The six-entry limit stores only volatile questions/product scopes. The existing request deadline remains in central configuration. Caller cancellation composes with that deadline and preserves credentials, expected-workspace headers and authorization failures. No new provider, runtime environment field or persistent chat store is introduced by the UI change.
+
+## AI answer check
+
+The optional answer check is off by default (`VC_VERIFIER_ENABLED=false`). When on, it needs `VC_VERIFIER_URL` (HTTPS), `VC_VERIFIER_MODEL` and the protected `VC_VERIFIER_API_KEY`. Its limits are settings with validated ranges: `VC_VERIFIER_DAILY_CAP` (500 checks), `VC_VERIFIER_DAILY_COST_USD` (0.045), `VC_VERIFIER_WORKSPACE_HOURLY_CAP` (40), `VC_VERIFIER_MAX_CANDIDATES` (6), `VC_VERIFIER_MAX_PASSAGE_CHARS` (600), `VC_VERIFIER_MAX_OUTPUT_TOKENS` (200), `VC_VERIFIER_MAX_QUESTION_PARTS` (4) and `VC_VERIFIER_TIMEOUT_SECONDS` (6). The prompt lives in the validated data file `backend/data/verifier.json`. See [AI assistant](AI-ASSISTANT.md).

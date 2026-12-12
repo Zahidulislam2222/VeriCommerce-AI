@@ -2,7 +2,12 @@
 
 Dates describe recorded engineering work. Deployment and publication claims require the linked evidence; future roadmap items are not completed features.
 
-## Unreleased (on `main`, deployed as `20261212-phase10-08`) — 2026-12-12
+## Unreleased — 2026-12-12 (documentation and website text, to be deployed as `20261212-phase10-09`)
+
+- Public documentation refresh: new [roadmap](docs/ROADMAP.md) and [AI assistant](docs/AI-ASSISTANT.md) pages; rewritten README, security policy (response targets, supported releases, scope) and documentation index; privacy and law now cover the EU AI Act, European Accessibility Act, ePrivacy, Digital Services Act, FTC Act, CAN-SPAM, ADA, US state privacy and AI laws, Shopify API terms and PCI DSS; stale statements about email verification, two-step sign-in and publishing corrected. A test now rejects placeholder or trial wording in public documentation and checks that the index lists every document.
+- Website text: platform, documentation, change history, security, privacy, terms and legal pages describe the current release (account protection, guarded publishing, every-part answers, operations and model lab).
+
+## `20261212-phase10-08` — 2026-12-12 (on `main`)
 
 - The answer check quotes passages only when every part of the question is answered, declines if a picked passage changes during the call, and never fails on an odd reply (new `VC_VERIFIER_MAX_QUESTION_PARTS`, default 4; output budget 200 tokens).
 - Optional paid answer check after the assistant's strict decline (`VC_VERIFIER_*`, off by default): the model only picks among capped in-scope passages; answers stay verbatim quotes with method `extractive_source_quotes_model_checked`. Migration `010_assistant_verifier.sql` adds a per-day usage table. Additive API change: a new `method` value; such answers ignore `limit` and their citations carry no `score`.

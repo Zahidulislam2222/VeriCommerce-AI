@@ -1,8 +1,18 @@
 # Operations, recovery and availability
 
-This document separates existing recovery evidence from proposed operating targets. The current deployment uses one existing server and has no measured rolling availability history, verified automated backup cadence, contractual SLA or staffed 24/7 on-call commitment.
+This document separates existing recovery evidence from operating targets. The current deployment runs on one shared server with a nightly encrypted off-server backup and approved recovery objectives (data loss at most 24 hours, restore within 4 hours). The 99% availability objective below is a target: a rolling availability history, contractual SLA and staffed round-the-clock on-call are not yet in place. The staged path is in the [roadmap](ROADMAP.md).
 
 ## Observed operational evidence
+
+### December 2026 (version 0.3.0)
+
+- Releases `20261212-phase10-04` to `-08` were each deployed local-first and verified: 246 to 249 deployed files matching each release manifest, eight HTTPS routes, four healthy services and a verified database restore before promotion.
+- A nightly encrypted off-server backup runs, and a restore rehearsal completed in 13.6 s; both are measured against the approved recovery objectives below.
+- The operations status endpoint, behind an operator token, reports the release, readiness, retrieval and assistant state, job backlog, worker heartbeat age, time since the last backup, publishing state (enabled and paused) and AI answer-check usage.
+- The publishing kill switch was exercised live: with it on, a publish request was refused with HTTP 409 and the store was unchanged.
+- A small live load (169 requests across 10 temporary workspaces) returned no errors and no rate-limited requests.
+
+### October 2026 (version 0.2.0)
 
 As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services.
 
@@ -93,9 +103,9 @@ These are proposed alert starting points, to be calibrated with a minimum useful
 
 ## Proposed backup and restoration policy
 
-For this demonstration release (generated and permitted data only) the owner approved **RPO≤24 hours** and **RTO≤4 hours** on 2026-12-11; the nightly backup and the 13.6 s restore rehearsal are measured against them. These are not approved recovery objectives for valuable merchant data. RPO is maximum acceptable data loss relative to the incident; RTO runs from incident declaration through validated service recovery. Before onboarding, Zahidul and the data owner must agree acceptable objectives from the data value, failure risk and operating cost, then measure them in representative isolated recovery exercises. Point-in-time restoration checks do not establish either objective.
+For the current release (generated and permitted data only) the owner approved **RPO≤24 hours** and **RTO≤4 hours** on 2026-12-11; the nightly backup and the 13.6 s restore rehearsal are measured against them. These are not approved recovery objectives for valuable merchant data. RPO is maximum acceptable data loss relative to the incident; RTO runs from incident declaration through validated service recovery. Before onboarding, Zahidul and the data owner must agree acceptable objectives from the data value, failure risk and operating cost, then measure them in representative isolated recovery exercises. Point-in-time restoration checks do not establish either objective.
 
-Before valuable durable data is accepted, assign an operator and confirm the backup destination is available. Schedule consistent PostgreSQL dumps, model/release manifests and required protected configuration; separately handle future evidence objects. Encrypt off-server copies with independently recoverable keys, define retention/deletion/legal-hold rules, restrict access and alert on missed/unrestorable copies. These are required additions, not verified present controls.
+In place today: a nightly consistent PostgreSQL dump, encrypted and copied off the server, a 30-archive retention rule, a restore drill before older archives are deleted, and an email alert from the scheduled status check when the last backup is too old. Still required before valuable durable data is accepted: an assigned operator, model/release manifests and protected configuration in the backup set, separate handling of future evidence objects, independently recoverable keys, account-retention and legal-hold rules, restricted access, and a second alert channel.
 
 Restore procedure:
 
@@ -104,7 +114,7 @@ Restore procedure:
 3. Restore into a separate empty database with an appropriately privileged maintenance role.
 4. Restore grants and restricted role settings; compare all-table payload hashes, counts and schema migration hashes.
 5. Test forced RLS with two tenants and absent tenant context; exercise a source, draft, approval and export.
-6. Reapply deletion tombstones before exposure when deletion support exists; record backup-age loss.
+6. Before exposure, re-apply account erasures from the off-database erasure ledger with the `data_rights` `reapply` command (the operations endpoint exposes the erasure identifiers the ledger records); record backup-age loss.
 7. Promote only after readiness, real HTTP/UI and source-version checks pass. Record start/end times, observed RPO/RTO and failures.
 
 A database dump alone excludes evidence files, secrets and models unless explicitly covered. Restoring a newer schema with an older image can fail; use expand/contract migrations or a separately reviewed data recovery plan. Never claim image rollback reverses migrations. [PostgreSQL backup methods](https://www.postgresql.org/docs/17/backup.html).
@@ -176,6 +186,6 @@ Backup retention (owner decision, 2026-12-11): the nightly job keeps the newest 
 
 For an incorrect or unsupported quotation, inspect its source revision, use content review for consistency and correct/retire evidence through authorized forms. Restart clears local question context; it does not erase source revisions, server records or backups. Stop waiting releases the client read wait only. If identity or workspace changes, private context must clear before recovery; never replay an ambiguous mutation as a search retry. Ordinary navigation, public workflow documentation and operator contact remain fallback paths. No guaranteed live staff response or separate administrator assistant is offered.
 
-The candidate's local lifecycle checks cover cancellation, late responses, scope/user change and outage recovery. Independent frozen review accepted 38/40 relevant outcomes and 29/29 critical invariants, retaining two All products relevance misses. Healthy per-run local p95 values were 887.1 ms over 13 samples and 543.6 ms over eight; these are not public latency or capacity evidence. Final release flows and monitoring of completion/error/latency/usage/privacy remain distinct evidence. A dedicated assistant disable control and validated continuous assistant metrics/incident delivery are not established. Zahidul owns source correction, incident triage, patch/release review and any justified disable/fix-forward decision.
+(Dated 2026-10-18.) The candidate's local lifecycle checks cover cancellation, late responses, scope/user change and outage recovery. Independent frozen review accepted 38/40 relevant outcomes and 29/29 critical invariants, retaining two All products relevance misses. Healthy per-run local p95 values were 887.1 ms over 13 samples and 543.6 ms over eight; these are not public latency or capacity evidence. Final release flows and monitoring of completion/error/latency/usage/privacy remain distinct evidence. A dedicated assistant disable control and validated continuous assistant metrics/incident delivery are not established. Zahidul owns source correction, incident triage, patch/release review and any justified disable/fix-forward decision. Since version 0.3.0 the assistant has off switches (`VC_ASSISTANT_ENABLED`, `VC_VERIFIER_ENABLED`).
 
-Observed database metadata shows a restricted nonowner runtime, read committed isolation, a statement deadline and no connection pool. Database TLS and lock/idle/whole-transaction deadline coverage are unresolved merchant-data decisions. Before valuable data, Zahidul must validate transport, shared connection/lock pressure, representative query/index plans, storage/vacuum behavior, timeout/uncertain-commit recovery and encrypted scheduled recovery against approved RPO/RTO. Selected payload restores do not establish DDL/roles/grants/extensions/configuration/key or PITR equivalence; engine upgrades need their own tested migration and recovery plan.
+Observed database metadata shows a restricted nonowner runtime, read committed isolation, statement, lock and idle-in-transaction deadlines (version 0.3.0) and no connection pool. Database TLS and whole-transaction deadline coverage are unresolved merchant-data decisions. Before valuable data, Zahidul must validate transport, shared connection/lock pressure, representative query/index plans, storage/vacuum behavior, timeout/uncertain-commit recovery and encrypted scheduled recovery against approved RPO/RTO. Selected payload restores do not establish DDL/roles/grants/extensions/configuration/key or PITR equivalence; engine upgrades need their own tested migration and recovery plan.

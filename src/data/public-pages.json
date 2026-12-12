@@ -1,5 +1,5 @@
 {
-  "updated": "October 18, 2026",
+  "updated": "December 12, 2026",
   "contact": {
     "email": "muhammadzahidulislam2222@gmail.com",
     "operator": "Zahidul Islam",
@@ -13,7 +13,7 @@
     "learn": "Read the guide",
     "contents": "On this page",
     "updated": "Last updated",
-    "legalNotice": "These notices describe the current public release. Regional guidance is general information; applicability depends on the activity and jurisdiction.",
+    "legalNotice": "These notices describe this website as it currently operates. Regional guidance is general information; applicability depends on the activity and jurisdiction.",
     "notFoundTitle": "A little off the path.",
     "notFoundText": "That page is not part of this collection. Find your way back to the platform or explore the workspace.",
     "notFoundLabel": "PAGE NOT FOUND / 404",
@@ -82,28 +82,28 @@
           "id": "retrieval",
           "title": "Ask. Inspect. Understand.",
           "body": [
-            "The current engine retrieves relevant passages using keyword search and a local CPU embedding model when available. Answers are source quotations; a matching passage may not answer every part of a question."
+            "The engine retrieves relevant passages using keyword search and a local CPU embedding model. Answers are exact source quotations. When a question is worded differently from the sources, an outside AI model may choose which quotations answer it, and only when every part of the question is answered; otherwise the assistant says the evidence does not support an answer."
           ],
           "items": [
             "Local keyword and hybrid retrieval",
             "Explicit evidence citations",
-            "Abstention when relevant evidence is absent"
+            "Answers only when every part is supported"
           ]
         },
         {
           "id": "review",
           "title": "Keep a human in the loop.",
           "body": [
-            "Create an evidence-backed draft, inspect its passages, approve it and export it. Changes to the supporting sources invalidate old drafts. The live current release does not publish to Shopify."
+            "Create an evidence-backed draft, inspect its passages, approve it and export it. Changes to the supporting sources invalidate old drafts. An approved description can be published to the one Shopify development store that the operator has configured for publishing, after a second-factor confirmation; the store is read back, the change can be reversed, and an operator kill switch can pause all publishing at any time."
           ],
           "items": [
             "Durable draft jobs",
-            "Approval before export",
-            "Stale-source protection"
+            "Approval and confirmation before publishing",
+            "Stale-source protection and reversal"
           ]
         }
       ],
-      "note": "The engineering expansion adds accounts and roles, bounded catalog/document/image ingestion, retrieval inspection, temporal evidence relationships and read-only Shopify connection controls. Store configuration and cloud deployment have separate acceptance gates. Shopify publishing and model training remain later phases."
+      "note": "The engineering expansion adds accounts and roles, bounded catalog/document/image ingestion, retrieval inspection, temporal evidence relationships and read-only Shopify connection controls. Store configuration and cloud deployment have separate acceptance gates. Guarded publishing and the model lab followed in December 2026."
     },
     {
       "path": "/pricing",
@@ -151,7 +151,7 @@
           "id": "included",
           "title": "Clear expectations, from the start.",
           "body": [
-            "There is no checkout, recurring subscription or automatic upgrade on this website. Community access to the current release is free.",
+            "There is no checkout, recurring subscription or automatic upgrade on this website. Access to the workspace is free.",
             "A project conversation is not an offer of a managed service. Commercial terms, any future price, data handling and support would be agreed separately before a real merchant deployment."
           ]
         },
@@ -195,7 +195,7 @@
           "title": "An independent engineering project.",
           "body": [
             "VeriCommerce AI is developed and operated by Zahidul Islam. It combines a working commerce evidence application with a longer-term model-engineering roadmap.",
-            "The current release provides a working evidence workflow. The roadmap defines the additional identity, merchant integration, model engineering and operational capabilities required for broader deployment."
+            "The current release provides a working evidence workflow. The roadmap defines the merchant integration, scale and operational capabilities required for broader deployment."
           ]
         }
       ]
@@ -215,7 +215,7 @@
         },
         {
           "title": "Privacy & your information",
-          "description": "Ask about access, correction, deletion or the way this current release handles information.",
+          "description": "Ask about access, correction, deletion or the way this website handles information.",
           "subject": "VeriCommerce AI — privacy request"
         },
         {
@@ -257,14 +257,14 @@
           "title": "02 / Ask a product question.",
           "body": [
             "Select a product and ask about a documented detail. Try asking about Forma One battery life. Open the returned citations to inspect the passage, source name, page and revision.",
-            "Retrieved quotations are evidence to inspect, not a guarantee that every part of the question has been answered. If no relevant passage is found, add evidence instead of inventing the answer."
+            "Quotations are evidence to inspect. If no passage answers every part of the question, the assistant says so instead of guessing; add evidence rather than inventing an answer."
           ]
         },
         {
           "id": "draft",
           "title": "03 / Draft, review and export.",
           "body": [
-            "Create a draft from current product evidence. Review the passages before approval. An approved current draft can be exported as JSON; no live store is changed.",
+            "Create a draft from current product evidence. Review the passages before approval. An approved current draft can be exported as JSON, or, where the operator has enabled it, published to the Shopify development store that the operator has configured for publishing after a second-factor confirmation.",
             "If the source changes, the old draft becomes stale and must be generated and reviewed again."
           ]
         },
@@ -273,7 +273,7 @@
           "title": "04 / Explore an evidence update.",
           "body": [
             "Import the documented JSON or CSV catalog format, including into an empty account workspace. PDF and static raster uploads attach to an existing product and run through bounded isolated parsing. Scanned pages and image content remain unverified observations; an OCR-required status does not mean text was extracted.",
-            "Inspect source history and affected drafts before replacing or retiring evidence. Keep imported information generated or explicitly permitted and within the displayed limits. Shopify controls support a separately configured read-only connection; they do not publish content."
+            "Inspect source history and affected drafts before replacing or retiring evidence. Keep imported information generated or explicitly permitted and within the displayed limits. Shopify store connections are read-only; publishing is a separate, confirmed step."
           ]
         },
         {
@@ -282,8 +282,8 @@
           "items": [
             "Temporary access is tied to this browser’s session cookie; account sessions provide access to persistent workspaces.",
             "Do not upload customer records, credentials or confidential business data.",
-            "The engine retains ten regression checks and adds a frozen 200-question synthetic corpus with 64 test questions. Owner-delegated AI review is recorded separately from independent human validation.",
-            "No Shopify publishing, paid model inference or commercial service guarantee is included."
+            "The assistant is measured on question sets written and frozen by an independent AI agent (not human validation); the latest scored 40 of 40 with no critical answer on the seeded three-product generated catalog.",
+            "Store publishing is limited to one Shopify development store that the operator has configured for publishing, and the operator can pause it at any time. There is no commercial service guarantee."
           ]
         }
       ]
@@ -296,6 +296,30 @@
       "accent": "Measured as we go.",
       "description": "A concise record of what is available, with a clear boundary around what comes next.",
       "sections": [
+        {
+          "id": "answers",
+          "title": "December 2026 / Answers that cover the whole question",
+          "body": [
+            "The workspace assistant quotes sources only when every part of a question is answered. For paraphrased questions an outside AI model, capped per day, may choose which quotations answer; it never writes text of its own.",
+            "A fresh evaluation written and frozen by an independent AI agent (not human validation) scored 40 of 40 with no critical answer on the seeded three-product generated catalog."
+          ]
+        },
+        {
+          "id": "publishing",
+          "title": "December 2026 / Guarded publishing and account protection",
+          "body": [
+            "Email verification, password recovery, authenticator two-step sign-in, and account data export and deletion.",
+            "Approved descriptions can be published to a Shopify development store with an exact before-and-after view, second-factor confirmation, read-back, reversal and an operator kill switch. This was exercised on a real development store."
+          ]
+        },
+        {
+          "id": "operations",
+          "title": "December 2026 / Operations and model lab",
+          "body": [
+            "Encrypted off-server backups with restore rehearsal, measured capacity on the build machine and background work that selects only workspaces with work to do.",
+            "Five reproducible model experiments on local hardware are published in a model registry; none is served until it meets the promotion rule."
+          ]
+        },
         {
           "id": "public-site",
           "title": "October 2026 / A complete public experience",
@@ -313,10 +337,10 @@
         },
         {
           "id": "next",
-          "title": "Engineering / The first five phases",
+          "title": "October 2026 / The first five phases",
           "body": [
             "The candidate includes accounts and roles, bounded file ingestion, a read-only Shopify connector, explicit retrieval comparisons and source-backed content review. Local checks and provider deployment are distinct: store connection, recovery, release parity and actual cloud acceptance are recorded separately.",
-            "The synthetic corpus was reviewed by an independent AI agent under the owner's delegation. This is not independent human validation or a measurement of general merchant performance. Publishing to Shopify and model training remain later work."
+            "The synthetic corpus was reviewed by an independent AI agent under the owner's delegation. This is not independent human validation or a measurement of general merchant performance. Publishing and model training followed in December 2026."
           ]
         }
       ]
@@ -327,17 +351,19 @@
       "eyebrow": "TRUST & SECURITY",
       "title": "Designed for scrutiny.",
       "accent": "Clear about the limits.",
-      "description": "Practical controls, human review and an honest account of what this current release does—and does not—provide.",
+      "description": "Practical controls, human review and an honest account of what this website does—and does not—provide.",
       "sections": [
         {
           "id": "controls",
-          "title": "Controls in the current release",
+          "title": "Controls in place",
           "items": [
             "HTTPS and same-origin API requests.",
             "Opaque HttpOnly session cookies, with tenant-scoped access.",
+            "Email verification, password recovery and authenticator two-step sign-in, required for owners before sensitive changes.",
             "PostgreSQL row-level isolation and a restricted runtime database role.",
-            "Request, storage and job limits; no live-store publishing capability.",
-            "Current-source checks before approval and export.",
+            "Request, storage, job and daily AI-check limits.",
+            "Store publishing only to an allowlisted development store, with second-factor confirmation, read-back and an operator kill switch.",
+            "Duplicate-safe writes, current-source checks before approval, and encrypted off-server backups with restore rehearsal.",
             "A content security policy that loads scripts, fonts and data only from this site and blocks framing and plugins. Inline styles are still allowed for animation."
           ]
         },
@@ -346,7 +372,7 @@
           "title": "Recovery is part of the workflow.",
           "body": [
             "Versioned releases, source and image archives, database restoration exercises and rollback verification are part of development. Backup copies can persist beyond the expiry of an individual workspace.",
-            "This is a small shared-infrastructure implementation. There is no promised uptime, independently audited security certification or enterprise service-level agreement."
+            "This is a small shared-infrastructure implementation. A 99% rolling-30-day availability target is defined in the public operations documentation; it is a target, not a promise. There is no independently audited security certification or enterprise service-level agreement."
           ]
         },
         {
@@ -365,14 +391,14 @@
       "eyebrow": "THE DETAILS MATTER",
       "title": "Clear terms.",
       "accent": "Considered practices.",
-      "description": "Read how this public current release works, how information is handled and where United States and European Union guidance fits.",
+      "description": "Read how this website works, how information is handled and where United States and European Union guidance fits.",
       "sections": [
         {
           "id": "operator",
           "title": "Who operates this website?",
           "body": [
             "VeriCommerce AI is an independent project operated by Zahidul Islam. The contact page provides the public email for general, privacy and security requests.",
-            "The current website is a generated-data current release offered by the named project operator. It does not offer legal consultancy or a certification program. Any commercial arrangement would need separate terms and any legally required business disclosures."
+            "The website and its workspaces use generated or explicitly permitted product information and are offered by the named project operator. It does not offer legal consultancy or a certification program. Any commercial arrangement would need separate terms and any legally required business disclosures."
           ]
         },
         {
@@ -390,13 +416,13 @@
       "eyebrow": "PRIVACY NOTICE",
       "title": "Your information.",
       "accent": "Handled with context.",
-      "description": "What the current public release processes, why it needs that information and how to contact the operator.",
+      "description": "What this website processes, why it needs that information and how to contact the operator.",
       "sections": [
         {
           "id": "operator",
           "title": "1. Operator and scope",
           "body": [
-            "Zahidul Islam operates VeriCommerce AI. Contact muhammadzahidulislam2222@gmail.com with privacy questions. This notice covers the public website, temporary evidence workspaces, account workspaces and the configured read-only catalog connection."
+            "Zahidul Islam operates VeriCommerce AI. Contact muhammadzahidulislam2222@gmail.com with privacy questions. This notice covers the public website, temporary evidence workspaces, account workspaces, the configured read-only catalog connection, the development-store publishing connection and the optional AI answer check."
           ]
         },
         {
@@ -405,8 +431,8 @@
           "items": [
             "Technical request information, such as IP address, browser/request metadata and security logs, may be processed by hosting and delivery infrastructure.",
             "The evidence engine processes questions and stores opaque session identifiers, catalog inputs, source revisions, drafts, approvals, review decisions and job records needed for the workspace workflow.",
-            "Account workspaces store an email address, a salted memory-hard password hash, workspace memberships and roles. The current release does not provide automated email verification or password recovery.",
-            "Permitted uploads can include CSV/JSON catalogs, PDF documents and static images. The configured Shopify connector reads catalog records and stores encrypted provider credentials; it does not request product publishing or customer/order access.",
+            "Account workspaces store an email address, a salted memory-hard password hash, workspace memberships and roles, and, when turned on, an encrypted two-step verification secret and one-time recovery codes. Verification and password-recovery emails are sent through the operator’s email service.",
+            "Permitted uploads can include CSV/JSON catalogs, PDF documents and static images. The Shopify store connection reads catalog records and stores encrypted provider credentials; it does not request customer or order access. A separate publishing connection, enabled only for a development store, can update a product description after approval and confirmation.",
             "The collection workspace stores catalog approval choices in this browser’s local storage.",
             "If you email the operator, your email address and message are handled through the email service."
           ]
@@ -415,7 +441,7 @@
           "id": "purpose",
           "title": "3. Purposes and legal basis",
           "body": [
-            "Information is used to deliver the requested current release, keep workspaces separate, limit abuse, diagnose faults and answer messages. No advertising or cross-site profiling code is included in the application source.",
+            "Information is used to deliver the requested service, keep workspaces separate, limit abuse, diagnose faults and answer messages. No advertising or cross-site profiling code is included in the application source.",
             "Where GDPR applies, the intended basis for necessary service/security processing is legitimate interests, subject to an assessment and your applicable rights. Steps you request toward a project agreement may rely on the pre-contractual basis. Optional processing requiring consent would need separate consent before activation. This site does not use a banner to imply consent to everything."
           ]
         },
@@ -423,7 +449,7 @@
           "id": "recipients",
           "title": "4. Service providers and international processing",
           "body": [
-            "Current delivery uses an existing hosting server and Cloudflare delivery/security infrastructure. Emails use the operator’s Gmail service. The workspace uses local CPU retrieval first. When that finds no close match for a workspace question, the question and up to six short source passages from that workspace may be sent to OpenRouter, which passes them to an Anthropic model (Claude Haiku) that only chooses which passages answer; training-data collection is declined in each request. Account details such as email addresses are never sent. This check is capped per day and can be switched off by the operator. Uploaded files and catalogs are otherwise not sent to a generative model.",
+            "Current delivery uses an existing hosting server and Cloudflare delivery/security infrastructure. Emails use the operator’s Gmail service. The workspace uses local CPU retrieval first. When that finds no close match for a workspace question, the question and up to six short source passages from that workspace, with their product names, may be sent to OpenRouter, which passes them to a provider hosting Anthropic's Claude Haiku model (Anthropic or a cloud host of the same model); the model only chooses which passages answer; training-data collection is declined in each request. Account details such as email addresses are never sent. This check is capped per day and can be switched off by the operator. Uploaded files and catalogs are otherwise not sent to a generative model.",
             "Providers may process technical information internationally. This site does not claim EU-only hosting, an adequacy decision for every recipient, or an executed data-transfer agreement. Before accepting real merchant personal data, provider roles, contracts and any required transfer safeguards must be established."
           ]
         },
@@ -432,6 +458,7 @@
           "title": "5. Retention and deletion",
           "body": [
             "Temporary workspace access expires after the configured period, currently 12 hours, and expired temporary data is eligible for worker cleanup. Account login sessions expire separately; persistent account workspace data is retained after logout or session expiry.",
+            "Signed-in account holders can export their data and delete their account (a sole owner of a shared space hands it over first).",
             "Retiring a source excludes it from current retrieval and invalidates dependent approvals. Uploaded original bytes for that source are removed from active upload storage, while extracted historical revisions, provenance and backup copies may remain. Retiring imported Shopify evidence or disconnecting a store does not promise complete historical erasure; contact the operator for a deletion request.",
             "Catalog local approvals remain until you clear them or clear this site’s browser storage. Operational backups and logs have separate retention; this implementation does not publish a fixed maximum for every infrastructure copy. Ask the operator about a specific deletion request, including any available session context without sharing access credentials."
           ]
@@ -448,7 +475,7 @@
           "id": "children",
           "title": "7. Children and sensitive information",
           "body": [
-            "The current release is intended for adults evaluating commerce software, not children. Do not submit children’s information, health records, payment details or customer databases. Contact the operator if such information was submitted accidentally."
+            "This website is intended for adults evaluating commerce software, not children. Do not submit children’s information, health records, payment details or customer databases. Contact the operator if such information was submitted accidentally."
           ]
         },
         {
@@ -476,14 +503,14 @@
       "eyebrow": "TERMS OF USE",
       "title": "A shared understanding.",
       "accent": "Before you explore.",
-      "description": "The conditions for using the current public website and generated-data current release.",
+      "description": "The conditions for using this website and its workspaces.",
       "sections": [
         {
           "id": "scope",
-          "title": "1. The current release",
+          "title": "1. The service",
           "body": [
             "VeriCommerce AI is operated by Zahidul Islam as an independent engineering project. These terms cover the public website and free workspace. They do not create a paid subscription, merchant publishing agreement or support contract.",
-            "Use the workspace only if you are an adult able to agree to these conditions. If you do not agree, do not use the current release."
+            "Use the workspace only if you are an adult able to agree to these conditions. If you do not agree, do not use the workspace."
           ]
         },
         {
@@ -499,15 +526,15 @@
           "title": "3. Evidence and output review",
           "body": [
             "The current engine retrieves passages and produces extractive drafts. A citation does not guarantee that an answer is complete or suitable for a particular product, claim or jurisdiction.",
-            "Independently review outputs before any external use, especially safety, medical, certification, pricing and legal claims. Workspace approval does not publish to a live store or verify regulatory compliance."
+            "Independently review outputs before any external use, especially safety, medical, certification, pricing and legal claims. Approval alone publishes nothing; publishing is a separate, confirmed step available only for one Shopify development store that the operator has configured for publishing, and it does not verify regulatory compliance."
           ]
         },
         {
           "id": "rights",
           "title": "4. Content and intellectual property",
           "body": [
-            "You retain your rights in your submitted material. You permit the processing necessary to operate the current release, including creating drafts, storing revisions and operational backup copies. This permission is limited to those purposes.",
-            "Website branding and original current release content remain subject to their applicable intellectual property rights. Third-party software and fonts retain their own licenses, available in the third-party notices. No affiliation with Shopify or model providers is implied."
+            "You retain your rights in your submitted material. You permit the processing necessary to operate the service, including creating drafts, storing revisions and operational backup copies. This permission is limited to those purposes.",
+            "Website branding and original website content remain subject to their applicable intellectual property rights. Third-party software and fonts retain their own licenses, available in the third-party notices. No affiliation with Shopify or model providers is implied."
           ]
         },
         {
@@ -534,7 +561,7 @@
       "eyebrow": "COOKIES & LOCAL STORAGE",
       "title": "Small pieces of state.",
       "accent": "A clear purpose.",
-      "description": "What the current release stores in your browser and how to manage it.",
+      "description": "What this website stores in your browser and how to manage it.",
       "storage": [
         {
           "name": "vc_demo",
@@ -652,7 +679,7 @@
           "id": "children",
           "title": "Children’s information requires a separate assessment.",
           "body": [
-            "COPPA addresses covered services directed to children under 13 and services with actual knowledge of collecting their personal information. This current release is intended for adults and does not invite children’s data."
+            "COPPA addresses covered services directed to children under 13 and services with actual knowledge of collecting their personal information. This website is intended for adults and does not invite children’s data."
           ]
         },
         {
@@ -697,7 +724,7 @@
           "id": "principles",
           "title": "Purpose, minimization and accountability.",
           "body": [
-            "The Commission describes principles including lawful and transparent processing, purpose limitation, data minimization, accuracy, storage limitation, security and accountability. The current release uses generated catalogs and asks visitors to avoid customer or sensitive personal data.",
+            "The Commission describes principles including lawful and transparent processing, purpose limitation, data minimization, accuracy, storage limitation, security and accountability. This website uses generated catalogs and asks visitors to avoid customer or sensitive personal data.",
             "Before a real merchant deployment, controller/processor roles, lawful bases, retention, contracts, breach procedures and any international-transfer safeguards need to be established. No blanket GDPR-compliance certification is claimed here."
           ]
         },
