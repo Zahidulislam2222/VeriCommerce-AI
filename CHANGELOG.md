@@ -2,8 +2,9 @@
 
 Dates describe recorded engineering work. Deployment and publication claims require the linked evidence; future roadmap items are not completed features.
 
-## Unreleased (on `main`, deployed as `20261212-phase10-07`) — 2026-12-12
+## Unreleased (on `main`, deployed as `20261212-phase10-08`) — 2026-12-12
 
+- The answer check quotes passages only when every part of the question is answered, declines if a picked passage changes during the call, and never fails on an odd reply (new `VC_VERIFIER_MAX_QUESTION_PARTS`, default 4; output budget 200 tokens).
 - Optional paid answer check after the assistant's strict decline (`VC_VERIFIER_*`, off by default): the model only picks among capped in-scope passages; answers stay verbatim quotes with method `extractive_source_quotes_model_checked`. Migration `010_assistant_verifier.sql` adds a per-day usage table. Additive API change: a new `method` value; such answers ignore `limit` and their citations carry no `score`.
 - Imported Shopify variants and images become readable sentences, not JSON; Shopify's placeholder variant leaves no text; unverified image descriptions never enter drafts; records in the old format are rewritten by the next refresh.
 - Two-step sign-in shows the code form after a password sign-in; the sign-in/sign-up toggle keeps the password and names the mode.
