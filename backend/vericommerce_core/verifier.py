@@ -33,6 +33,8 @@ from .settings import Settings
 ALLOWED_REQUEST_OPTIONS = frozenset({"reasoning", "response_format", "stop"})
 # A single check costs a fraction of a cent; anything above this is a provider reporting error.
 MAX_REPORTED_COST_USD = 1.0
+# A shopper's question rarely asks more than a few things; more parts means a malformed reply.
+MAX_QUESTION_PARTS = 4
 
 
 class VerifierPrompt(BaseModel):
@@ -122,7 +124,10 @@ def build_messages(
 
 
 def parse_pick(content: str, count: int) -> list[int]:
-    """Indexes (0-based) of picked candidates; anything malformed picks nothing."""
+    """Indexes (0-based) of picked candidates. The model lists each part of the question with the
+    labels that answer it; a pick counts only when every part is answered, so a quotation that
+    covers half of a two-part question never looks like a full answer. Anything malformed picks
+    nothing."""
     match = re.search(r"\{.*\}", content, re.S)
     if not match:
         return []
@@ -130,16 +135,23 @@ def parse_pick(content: str, count: int) -> list[int]:
         data = json.loads(match.group(0))
     except ValueError:
         return []
-    picked = data.get("answer") if isinstance(data, dict) else None
-    if not isinstance(picked, list):
+    parts = data.get("parts") if isinstance(data, dict) else None
+    if not isinstance(parts, list) or not parts or len(parts) > MAX_QUESTION_PARTS:
         return []
     result: list[int] = []
-    for label in picked:
-        if isinstance(label, str) and re.fullmatch(r"P[1-9][0-9]?", label):
-            index = int(label[1:]) - 1
-            if 0 <= index < count and index not in result:
-                result.append(index)
-    return result[:count]
+    for part in parts:
+        labels = part.get("answered_by") if isinstance(part, dict) else None
+        covered = [index for index in map(label_index, labels or []) if index is not None and index < count]
+        if not isinstance(labels, list) or not covered:
+            return []
+        result.extend(index for index in covered if index not in result)
+    return result
+
+
+def label_index(label: Any) -> int | None:
+    if isinstance(label, str) and re.fullmatch(r"P[1-9][0-9]?", label):
+        return int(label[1:]) - 1
+    return None
 
 
 def ask(settings: Settings, question: str, candidates: list[dict[str, Any]]) -> tuple[list[int], float]:
