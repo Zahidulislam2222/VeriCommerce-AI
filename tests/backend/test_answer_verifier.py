@@ -53,11 +53,16 @@ def session(config: Any) -> Iterator[TestClient]:
         try:
             yield client
         finally:
-            # Release the demo workspace slot, so later tests are not refused for want of one.
+            # Release the demo workspace slot and give back this test's session creation, so
+            # later tests in the same run are not refused for want of either.
             with psycopg.connect(config.migration_database_url.get_secret_value(), autocommit=True) as db:
                 db.execute(
                     "UPDATE demo_sessions SET expires_at=now()-interval '1 second' WHERE tenant_id=%s",
                     (created.json()["tenant_id"],),
+                )
+                db.execute(
+                    "UPDATE rate_limits SET count=count-1 WHERE scope='session' "
+                    "AND bucket_start=date_trunc('hour',now()) AND count>0"
                 )
 
 
@@ -268,8 +273,33 @@ def test_a_pick_counts_only_when_every_part_is_answered() -> None:
     both = (
         '{"parts": [{"asks": "battery", "answered_by": ["P1"]}, {"asks": "charge", "answered_by": ["P2"]}]}'
     )
-    expect(verifier.parse_pick(both, 3) == [0, 1], "two answered parts quote both passages")
+    expect(verifier.parse_pick(both, 3, 4) == [0, 1], "two answered parts quote both passages")
     half = '{"parts": [{"asks": "battery", "answered_by": ["P1"]}, {"asks": "charge", "answered_by": []}]}'
-    expect(verifier.parse_pick(half, 3) == [], "a half-answered question is declined")
+    expect(verifier.parse_pick(half, 3, 4) == [], "a half-answered question is declined")
     foreign = '{"parts": [{"asks": "battery", "answered_by": ["P1"]}, {"asks": "x", "answered_by": ["P9"]}]}'
-    expect(verifier.parse_pick(foreign, 3) == [], "a part answered only by an unknown label is unanswered")
+    expect(verifier.parse_pick(foreign, 3, 4) == [], "a part answered only by an unknown label is unanswered")
+
+
+def test_odd_reply_shapes_pick_nothing_and_never_raise() -> None:
+    for reply in (
+        '{"parts": [{"asks": "a", "answered_by": 5}]}',
+        '{"parts": [{"asks": "a", "answered_by": {"P1": 1}}]}',
+        '{"parts": [{"asks": "a", "answered_by": "P1"}]}',
+        '{"parts": ["P1"]}',
+        '{"parts": {"a": ["P1"]}}',
+        '{"parts": [{"asks": "a", "answered_by": [null, 3, "P1x"]}]}',
+        '{"parts": [{"asks": "a", "answered_by": ["P1"]}',
+    ):
+        expect(verifier.parse_pick(reply, 3, 4) == [], reply)
+
+
+def test_quotes_follow_retrieval_order_without_duplicates() -> None:
+    reply = (
+        '{"parts": [{"asks": "a", "answered_by": ["P3", "P1"]}, {"asks": "b", "answered_by": ["P1", "P2"]}]}'
+    )
+    expect(verifier.parse_pick(reply, 3, 4) == [0, 1, 2], "retrieval order, each passage once")
+    five = '{"parts": [' + ", ".join(['{"asks": "a", "answered_by": ["P1"]}'] * 5) + "]}"
+    expect(
+        verifier.parse_pick(five, 3, 4) == [] and verifier.parse_pick(five, 3, 5) == [0],
+        "configured parts limit",
+    )

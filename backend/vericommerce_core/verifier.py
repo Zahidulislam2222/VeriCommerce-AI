@@ -33,8 +33,6 @@ from .settings import Settings
 ALLOWED_REQUEST_OPTIONS = frozenset({"reasoning", "response_format", "stop"})
 # A single check costs a fraction of a cent; anything above this is a provider reporting error.
 MAX_REPORTED_COST_USD = 1.0
-# A shopper's question rarely asks more than a few things; more parts means a malformed reply.
-MAX_QUESTION_PARTS = 4
 
 
 class VerifierPrompt(BaseModel):
@@ -123,7 +121,7 @@ def build_messages(
     ]
 
 
-def parse_pick(content: str, count: int) -> list[int]:
+def parse_pick(content: str, count: int, max_parts: int) -> list[int]:
     """Indexes (0-based) of picked candidates. The model lists each part of the question with the
     labels that answer it; a pick counts only when every part is answered, so a quotation that
     covers half of a two-part question never looks like a full answer. Anything malformed picks
@@ -136,16 +134,19 @@ def parse_pick(content: str, count: int) -> list[int]:
     except ValueError:
         return []
     parts = data.get("parts") if isinstance(data, dict) else None
-    if not isinstance(parts, list) or not parts or len(parts) > MAX_QUESTION_PARTS:
+    if not isinstance(parts, list) or not parts or len(parts) > max_parts:
         return []
     result: list[int] = []
     for part in parts:
         labels = part.get("answered_by") if isinstance(part, dict) else None
-        covered = [index for index in map(label_index, labels or []) if index is not None and index < count]
-        if not isinstance(labels, list) or not covered:
+        if not isinstance(labels, list):
+            return []
+        covered = [index for index in map(label_index, labels) if index is not None and index < count]
+        if not covered:
             return []
         result.extend(index for index in covered if index not in result)
-    return result
+    # Quote in retrieval order, whatever order the model named them in.
+    return sorted(result)
 
 
 def label_index(label: Any) -> int | None:
@@ -178,10 +179,19 @@ def ask(settings: Settings, question: str, candidates: list[dict[str, Any]]) -> 
         )
         response.raise_for_status()
         data = response.json()
-        content = data["choices"][0]["message"]["content"] or ""
+        choice = data["choices"][0]
+        content = choice["message"]["content"] or ""
+        if choice.get("finish_reason") == "length":
+            # A cut-off reply never parses, so it declines; log it so a too-small budget shows.
+            log(logging.WARNING, "assistant.verifier_reply_cut")
         cost = float((data.get("usage") or {}).get("cost") or 0.0)
     except (httpx.HTTPError, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
         # ValueError covers JSON and pydantic validation errors and a broken prompt template.
         log(logging.WARNING, "assistant.verifier_unavailable", error=type(error).__name__)
         return [], 0.0
-    return parse_pick(str(content), len(candidates)), cost
+    try:
+        return parse_pick(str(content), len(candidates), settings.verifier_max_question_parts), cost
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+        # The call was made and may have been charged: keep its cost, pick nothing.
+        log(logging.WARNING, "assistant.verifier_reply_unusable", error=type(error).__name__)
+        return [], cost

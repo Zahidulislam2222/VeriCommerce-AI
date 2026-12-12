@@ -205,6 +205,8 @@ class Settings(BaseSettings):
     verifier_max_passage_chars: int = Field(default=600, ge=100, le=4000)
     verifier_max_candidates: int = Field(default=6, ge=1, le=12)
     verifier_max_output_tokens: int = Field(default=200, ge=10, le=400)
+    # Parts a reply may list; more means a malformed reply. Raise with the output budget.
+    verifier_max_question_parts: int = Field(default=4, ge=1, le=8)
     verifier_timeout_seconds: float = Field(default=6.0, gt=0, le=20)
     verifier_prompt_path: Path = Path(__file__).resolve().parents[1] / "data" / "verifier.json"
 
