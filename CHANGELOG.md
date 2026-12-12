@@ -2,7 +2,11 @@
 
 Dates describe recorded engineering work. Deployment and publication claims require the linked evidence; future roadmap items are not completed features.
 
-## Unreleased — 2026-12-12 (documentation and website text, to be deployed as `20261212-phase10-09`)
+## Unreleased — 2026-12-13 (to be deployed as `20261213-phase10-10`)
+
+- Publishing: refreshing the store catalog now retires products that were deleted in the store (a complete store read no longer lists them), using the same path as a store delete notification. Their approved drafts become stale and cannot be published. A later complete read that lists the product again undoes the retirement; evidence kept from an earlier read-only store connection is not touched; an invalid catalog entry now fails the refresh instead of being skipped. Before this, deleted products stayed in the workspace as current evidence.
+
+## `20261212-phase10-09` — 2026-12-12 (documentation and website text)
 
 - Public documentation refresh: new [roadmap](docs/ROADMAP.md) and [AI assistant](docs/AI-ASSISTANT.md) pages; rewritten README, security policy (response targets, supported releases, scope) and documentation index; privacy and law now cover the EU AI Act, European Accessibility Act, ePrivacy, Digital Services Act, FTC Act, CAN-SPAM, ADA, US state privacy and AI laws, Shopify API terms and PCI DSS; stale statements about email verification, two-step sign-in and publishing corrected. A test now rejects placeholder or trial wording in public documentation and checks that the index lists every document.
 - Website text: platform, documentation, change history, security, privacy, terms and legal pages describe the current release (account protection, guarded publishing, every-part answers, operations and model lab).

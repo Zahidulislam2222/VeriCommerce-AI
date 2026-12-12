@@ -46,6 +46,9 @@ class FakeStore:
         self.scope = "read_products,write_products"
         self.read_timeouts = 0  # reads that time out (store unreachable)
         self.before_read: Any = None  # called once before the next value read (simulates a stall)
+        self.listed = True  # False: the product was deleted in the store and no longer appears in the catalog
+        self.second = False  # a second product (with one variant) is listed in the catalog
+        self.invalid_page = False  # the catalog page carries an entry that is not a product object
 
     def product(self) -> dict[str, Any]:
         return {
@@ -66,6 +69,27 @@ class FakeStore:
                 ]
                 if self.with_variant
                 else [],
+                "pageInfo": {"hasNextPage": False},
+            },
+            "media": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+        }
+
+    def second_product(self) -> dict[str, Any]:
+        return {
+            "id": "gid://shopify/Product/888",
+            "title": "Publishing fixture shade",
+            "description": "A shade used only for refresh tests.",
+            "productType": "Lighting",
+            "updatedAt": "2026-12-11T00:00:00+00:00",
+            "variants": {
+                "nodes": [
+                    {
+                        "id": "gid://shopify/ProductVariant/889",
+                        "sku": "shade-a",
+                        "title": "Linen",
+                        "selectedOptions": [{"name": "Color", "value": "Linen"}],
+                    }
+                ],
                 "pageInfo": {"hasNextPage": False},
             },
             "media": {"nodes": [], "pageInfo": {"hasNextPage": False}},
@@ -94,7 +118,12 @@ class FakeStore:
             return httpx.Response(401, json={"errors": "Invalid API key or access token"})
         query = payload["query"]
         if "VeriCommerceProducts" in query:
-            products = {"nodes": [self.product()], "pageInfo": {"hasNextPage": False}}
+            nodes: list[Any] = [self.product()] if self.listed else []
+            if self.second:
+                nodes.append(self.second_product())
+            if self.invalid_page:
+                nodes.append("not a product")
+            products = {"nodes": nodes, "pageInfo": {"hasNextPage": False}}
             return httpx.Response(200, json={"data": {"products": products}}, headers=version)
         if "VeriCommerceProductValue" in query:
             if self.before_read is not None:
@@ -940,3 +969,102 @@ def test_a_throttled_write_is_retried_by_the_next_attempt_and_succeeds(setup: An
     with transaction(settings) as db:
         paused = db.execute("SELECT enabled FROM ops_flags WHERE name='publishing_paused'").fetchone()
     expect(paused["enabled"] is False, "not paused in this test")
+
+
+def test_a_refresh_retires_products_deleted_in_the_store(setup: Any) -> None:
+    from vericommerce_core.database import transaction
+
+    client, settings, store, tenant = setup
+    draft_id = approved_draft(client, settings)
+    kept = client.post("/api/publishing/import", json={})
+    expect(kept.status_code == 200 and kept.json()["retired"] == 0, "a listed product is kept: " + kept.text)
+    store.listed = False
+    refreshed = client.post("/api/publishing/import", json={})
+    expect(refreshed.status_code == 200 and refreshed.json()["retired"] == 1, refreshed.text)
+    with transaction(settings, tenant) as db:
+        record = db.execute(
+            "SELECT deleted FROM shopify_records WHERE tenant_id=%s AND product_id='777'", (tenant,)
+        ).fetchone()
+        tombstone = db.execute(
+            "SELECT 1 FROM product_tombstones WHERE tenant_id=%s AND product_id='shopify_777'", (tenant,)
+        ).fetchone()
+        draft = db.execute(
+            "SELECT status FROM drafts WHERE tenant_id=%s AND id=%s", (tenant, draft_id)
+        ).fetchone()
+    expect(record is not None and record["deleted"], "the store record is marked deleted")
+    expect(tombstone is not None, "the product leaves every current view")
+    expect(draft is not None and draft["status"] == "stale", "its approved draft can no longer be published")
+    refused = client.post("/api/publishing/previews", json={"draft_id": draft_id})
+    expect(refused.status_code in {404, 409}, refused.text)
+    again = client.post("/api/publishing/import", json={})
+    expect(again.status_code == 200 and again.json()["retired"] == 0, "retiring is idempotent: " + again.text)
+    expect(store.writes == [], "nothing was written to the store")
+
+
+def tombstoned(settings: Any, tenant: str, product_id: str) -> bool:
+    from vericommerce_core.database import transaction
+
+    with transaction(settings, tenant) as db:
+        return bool(
+            db.execute(
+                "SELECT 1 FROM product_tombstones WHERE tenant_id=%s AND product_id=%s", (tenant, product_id)
+            ).fetchone()
+        )
+
+
+def test_only_missing_products_and_their_variants_are_retired_and_relisting_restores_them(setup: Any) -> None:
+    client, settings, store, tenant = setup
+    store.second = True
+    added = client.post("/api/publishing/import", json={})
+    expect(added.status_code == 200 and added.json()["retired"] == 0, added.text)
+    expect(not tombstoned(settings, tenant, "shopify_variant_889"), "the variant is a current product")
+    store.second = False
+    mixed = client.post("/api/publishing/import", json={})
+    expect(mixed.status_code == 200 and mixed.json()["retired"] == 1, mixed.text)
+    expect(tombstoned(settings, tenant, "shopify_888"), "the missing product is retired")
+    expect(tombstoned(settings, tenant, "shopify_variant_889"), "its variant is retired with it")
+    expect(not tombstoned(settings, tenant, "shopify_777"), "the listed product is untouched")
+    store.second = True  # listed again by a complete read (an earlier read was wrong)
+    back = client.post("/api/publishing/import", json={})
+    expect(back.status_code == 200 and back.json()["retired"] == 0, back.text)
+    expect(not tombstoned(settings, tenant, "shopify_888"), "a refresh retirement is undone by a listing")
+    expect(not tombstoned(settings, tenant, "shopify_variant_889"), "and so is its variant's")
+
+
+def test_an_invalid_or_failed_read_retires_nothing(setup: Any) -> None:
+    client, settings, store, tenant = setup
+    store.listed = False
+    store.invalid_page = True
+    invalid = client.post("/api/publishing/import", json={})
+    expect(invalid.status_code == 502, invalid.text)
+    store.invalid_page = False
+    expect(not tombstoned(settings, tenant, "shopify_777"), "an invalid page never retires a product")
+    expect(store.writes == [], "nothing was written to the store")
+
+
+def test_evidence_kept_from_an_earlier_read_only_store_is_not_retired(setup: Any) -> None:
+    from datetime import UTC, datetime
+
+    from psycopg.types.json import Jsonb
+    from vericommerce_core.database import transaction
+    from vericommerce_core.publishing import retire_missing
+
+    client, settings, store, tenant = setup
+    with transaction(settings, tenant) as db:
+        db.execute(
+            "INSERT INTO shopify_connections(tenant_id,shop,shop_id,scopes,status) "
+            "VALUES(%s,%s,'1',%s,'disconnected')",
+            (tenant, f"old-{uuid4().hex[:10]}.myshopify.com", Jsonb(["read_products"])),
+        )
+        db.execute(
+            "INSERT INTO shopify_records(tenant_id,product_id,payload,event_at) VALUES(%s,'555',%s,%s)",
+            (tenant, Jsonb({"title": "Kept from the earlier store"}), datetime(2026, 1, 1, tzinfo=UTC)),
+        )
+        retired = retire_missing(db, tenant, [], datetime.now(UTC), settings)
+        kept = db.execute(
+            "SELECT deleted FROM shopify_records WHERE tenant_id=%s AND product_id='555'", (tenant,)
+        ).fetchone()
+        db.execute("DELETE FROM shopify_records WHERE tenant_id=%s AND product_id='555'", (tenant,))
+        db.execute("DELETE FROM shopify_connections WHERE tenant_id=%s", (tenant,))
+    expect(retired == 1, "only the record this publishing binding imported is retired")
+    expect(kept is not None and not kept["deleted"], "evidence from the earlier store is kept")
