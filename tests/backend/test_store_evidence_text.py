@@ -51,3 +51,9 @@ def test_image_without_alt_text_is_not_evidence() -> None:
 def test_the_image_label_is_the_one_drafts_exclude() -> None:
     """Renaming the label in one place only would let image text back into product copy."""
     assert MEDIA_LABEL.casefold() in {label.casefold() for label in POLICY["draft_excluded_labels"]}
+    intelligence = json.loads(
+        (Path(__file__).resolve().parents[2] / "backend/data/intelligence.json").read_text()
+    )
+    assert MEDIA_LABEL in intelligence["non_scalar_labels"], (
+        "distinct image ids must not read as contradictions"
+    )

@@ -23,6 +23,12 @@ class EmptyBody(StrictModel):
     pass
 
 
+class StoreEvidenceWording(StrictModel):
+    variant: ShortText
+    sku: ShortText
+    image: ShortText
+
+
 class EvidencePolicy(StrictModel):
     api_title: ShortText
     api_service_name: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_-]{1,80}$")]
@@ -32,7 +38,7 @@ class EvidencePolicy(StrictModel):
     abstention: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
     draft_heading: ShortText
     draft_excluded_labels: list[ShortText] = Field(default_factory=list, max_length=100)
-    store_evidence_wording: dict[Literal["variant", "sku", "image"], ShortText]
+    store_evidence_wording: StoreEvidenceWording
     stop_words: list[ShortText] = Field(max_length=10000)
     weak_terms: list[ShortText] = Field(default_factory=list, max_length=1000)
     query_expansions: dict[ShortText, list[ShortText]]

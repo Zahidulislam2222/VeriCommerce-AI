@@ -270,3 +270,32 @@ def test_a_same_timestamp_product_never_undoes_a_deletion(settings: Any) -> None
         same = support.webhook(client, "products/update", record, at=event)
         assert same.status_code == 200 and not same.json()["applied"], same.text
         assert client.get("/api/products").json()["products"] == []
+
+
+def test_shopify_default_variant_leaves_no_placeholder_text(settings: Any) -> None:
+    """Review of 2026-12-12: "Default Title" reached parent drafts and variant passages."""
+    config = support.configured(settings)
+    with support.browser(config) as client:
+        record = support.product()
+        variant = record["variants"]["nodes"][0]
+        variant.update(title="Default Title", sku="")
+        variant["selectedOptions"] = [{"name": "Title", "value": "Default Title"}]
+        tenant = initialize(client, config, record)
+        with transaction(config, tenant) as db:
+            texts = [
+                r["text"]
+                for r in db.execute("SELECT text FROM passages WHERE tenant_id=%s", (tenant,)).fetchall()
+            ]
+            subtitles = [
+                r["s"]
+                for r in db.execute(
+                    "SELECT fields->>'subtitle' AS s FROM products WHERE tenant_id=%s", (tenant,)
+                )
+            ]
+            draft = create_draft(db, tenant, "shopify_123", config)
+            text = db.execute(
+                "SELECT text FROM drafts WHERE tenant_id=%s AND id=%s", (tenant, draft["draft_id"])
+            ).fetchone()
+        assert texts and not any("Default Title" in t for t in texts), texts
+        assert "Default Title" not in subtitles, subtitles
+        assert text and "Default Title" not in text["text"], text

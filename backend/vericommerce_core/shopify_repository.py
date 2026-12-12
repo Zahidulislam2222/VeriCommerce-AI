@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 
 from . import repository
 from .database import Connection
-from .models import CatalogInput
+from .models import CatalogInput, StoreEvidenceWording
 from .settings import Settings
 from .shopify_protocol import PRODUCT_GID_PREFIX, VARIANT_GID_PREFIX
 
@@ -161,6 +161,9 @@ def normalized(payload: dict[str, Any]) -> dict[str, Any]:
     for item in media:
         if not isinstance(item, dict):
             raise HTTPException(422, "Shopify media must be an object")
+        alt = item.get("alt")
+        if alt is not None and (not isinstance(alt, str) or len(alt) > 1000):
+            raise HTTPException(422, "Shopify media description exceeds supported bounds")
         mapped_media.append(
             {key: item.get(key) for key in ("id", "alt", "mediaContentType") if item.get(key) is not None}
         )
@@ -284,7 +287,9 @@ def apply_record(
             claims.append(
                 {"label": "Catalog description", "value": mapped["title"], "passage": mapped["description"]}
             )
-        wording = json.loads(settings.policy_path.read_text())["store_evidence_wording"]
+        wording = StoreEvidenceWording.model_validate(
+            json.loads(settings.policy_path.read_text())["store_evidence_wording"]
+        ).model_dump()
         for label, key in (("Catalog variant", "variants"), (MEDIA_LABEL, "media")):
             for item in mapped[key]:
                 passage = readable(key, item, wording)
@@ -320,7 +325,8 @@ def apply_record(
                 if value:
                     variant_claims.append({"label": label, "value": value, "passage": f"{label}: {value}"})
             for option in variant["selectedOptions"]:
-                if option["name"].casefold() != "color":
+                # Shopify's placeholder option ("Title: Default Title") says nothing about the product.
+                if option["name"].casefold() != "color" and option["value"] != DEFAULT_VARIANT_TITLE:
                     variant_claims.append(
                         {
                             "label": "Catalog option " + option["name"],
@@ -333,7 +339,7 @@ def apply_record(
                     "id": "shopify_variant_" + variant["id"],
                     "parent_product_id": product_id,
                     "name": mapped["title"],
-                    "subtitle": variant["title"],
+                    "subtitle": "" if variant["title"] == DEFAULT_VARIANT_TITLE else variant["title"],
                     "category": mapped["product_type"],
                     "description": mapped["description"],
                     "sku": variant["sku"],
