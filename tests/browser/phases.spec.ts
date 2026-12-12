@@ -640,14 +640,27 @@ test('contract a second-factor refusal keeps the signed-in workspace on screen',
 });
 
 test('contract a sign-in waiting for its second factor shows the code form, not a dead end', async ({ page }) => {
-  // Escaped 2026-12-12: workspace reads refused the pending session, so the page showed only an error and no code field.
+  // Escaped 2026-12-12: the session route refused the pending sign-in, so the page showed only an error and no code field.
+  // The /auth/me body is the backend's pending shape (account_output; asserted in tests/backend/test_gate_identity.py).
   const calls = await mock(page);
-  await page.route('**/api/auth/me', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ authenticated: true, mfa_pending: true, user: { id: 'owner', email: 'owner@example.test' }, active_tenant_id: 'tenant-a', memberships: [{ tenant_id: 'tenant-a', name: 'Workspace A', role: 'owner' }], capabilities: [] }) }));
-  await page.route('**/api/session', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ detail: 'Enter your two-step verification code to continue' }) }));
+  let verified = false;
+  const owner = { authenticated: true, user: { id: 'owner', email: 'owner@example.test' }, email_verified: true, mfa: { enabled: true, recent: true }, active_tenant_id: 'tenant-a', memberships: [{ tenant_id: 'tenant-a', name: 'Workspace A', role: 'owner' }], capabilities: ['read', 'edit', 'approve', 'manage_members', 'shopify'] };
+  await page.route('**/api/auth/me', (route) => route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify(verified ? owner : { authenticated: false, mfa_pending: true, user: { email: 'owner@example.test' }, memberships: [], capabilities: [] }) }));
+  await page.route('**/api/session', (route) => verified ? route.fallback() : route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ detail: 'Enter your two-step verification code to continue' }) }));
+  await page.route('**/api/auth/mfa/verify', (route) => { verified = true; return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'verified' }) }); });
   await page.goto('/engine#account');
   await expect(page.getByRole('heading', { name: 'Two-step verification', exact: true })).toBeVisible();
-  await expect(page.getByLabel(/code/i).first()).toBeVisible();
-  expect(calls.filter((call) => ['/products', '/sources', '/overview'].includes(call.path))).toHaveLength(0);
+  expect(calls.filter((call) => ['/session', '/products', '/sources', '/overview'].includes(call.path))).toHaveLength(0);
+  await page.getByLabel(/code/i).first().fill('123456');
+  await page.getByLabel(/code/i).first().press('Enter');
+  await expect(page.getByRole('heading', { name: 'owner@example.test', exact: true })).toBeVisible();
+  await expect(page.locator('.core-banner')).not.toContainText('Finish signing in');
+});
+
+test('contract a pending second factor points other views to the code form', async ({ page }) => {
+  await mock(page);
+  await page.route('**/api/auth/me', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ authenticated: false, mfa_pending: true, user: { email: 'owner@example.test' }, memberships: [], capabilities: [] }) }));
+  await page.route('**/api/session', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ detail: 'Enter your two-step verification code to continue' }) }));
   await page.goto('/engine#overview');
   await expect(page.getByRole('status').filter({ hasText: 'Finish signing in: enter your two-step verification code in Account & team.' })).toBeVisible();
 });
