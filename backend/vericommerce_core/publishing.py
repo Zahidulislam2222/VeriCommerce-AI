@@ -229,8 +229,14 @@ def import_catalog(_: EmptyBody, request: Request) -> dict[str, Any]:
         for product in records:
             apply_record(db, tenant_id, product, listed_at(db, tenant_id, product), False, settings)
             db.execute(
-                "UPDATE shopify_records SET payload=payload || %s WHERE tenant_id=%s AND product_id=%s",
-                (Jsonb(PUBLISHING_ORIGIN), tenant_id, product_number(product.get("id"))),
+                "UPDATE shopify_records SET payload=payload || %s WHERE tenant_id=%s AND product_id=%s "
+                "AND NOT payload @> %s",
+                (
+                    Jsonb(PUBLISHING_ORIGIN),
+                    tenant_id,
+                    product_number(product.get("id")),
+                    Jsonb(PUBLISHING_ORIGIN),
+                ),
             )
         retired = retire_missing(db, tenant_id, records, read_started, settings)
         db.execute(
@@ -270,8 +276,8 @@ def retire_missing(
     Uses the same path as a store's delete notification. Only records this publishing binding
     imported are considered; evidence kept from an earlier read-only store connection is left alone
     (records from before origins were marked count only when the workspace never had one). The
-    retirement is dated a second before the read began, so a product the store created or changed
-    during the read (its timestamp has whole seconds) is never retired by it.
+    retirement is dated before the read began by a second (store timestamps have whole seconds) plus
+    the configured clock skew, so a product the store created or changed during the read is not retired.
     """
     present = {product_number(product.get("id")) for product in records}
     never_connected = not db.execute(
@@ -282,7 +288,9 @@ def retire_missing(
         "AND (payload->>'origin'='publishing' OR %s)",
         (tenant_id, never_connected),
     ).fetchall()
-    retired_at = read_started.replace(microsecond=0) - timedelta(seconds=1)
+    retired_at = read_started.replace(microsecond=0) - timedelta(
+        seconds=1 + settings.shopify_clock_skew_seconds
+    )
     retired = 0
     for row in rows:
         if row["product_id"] in present:
