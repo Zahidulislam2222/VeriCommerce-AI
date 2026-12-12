@@ -17,8 +17,9 @@ test('real account, first CSV import, context, source graph, image review and is
   const email = `browser-${suffix}@example.test`;
   await page.goto('/engine#account');
   await settled(page);
-  await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'New here? Switch to creating an account', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'New here? Switch to creating an account', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Create a new account', exact: true })).toBeVisible();
   await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(`test-password-${suffix}`);
   await page.getByLabel('Workspace name', { exact: true }).fill(`Browser verification ${suffix}`);

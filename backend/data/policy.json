@@ -3,9 +3,12 @@
   "api_service_name": "evidence-workspace",
   "store": "Studio North",
   "answer_method": "extractive_source_quotes",
+  "checked_answer_method": "extractive_source_quotes_model_checked",
   "draft_method": "extractive_evidence_template",
   "abstention": "The current evidence does not support an answer to that question. Add an approved source before making this claim.",
   "draft_heading": "Documented product details",
+  "draft_excluded_labels": ["Unverified media metadata"],
+  "store_evidence_wording": {"variant": "Variant", "sku": "SKU", "image": "Store image description (unverified)"},
   "weak_terms": ["documented","document","documentation","listed","stated","specified","mentioned","mention","say","says","said","described","according","provided","shown"],
   "stop_words": ["a","an","the","is","are","was","were","what","which","how","does","do","can","could","would","will","should","it","its","i","my","we","our","you","your","this","that","these","those","and","or","of","for","to","in","on","with","about","please","tell","me","be","have","has","get","need","much","many","there","any","some","they","them","their","if","at","as","by","from","so","just","also","very","too","really","actually","okay","ok","know","want","going","instead","am","been","being","i'm","im","anything","require","requires","required"],
   "query_expansions": {

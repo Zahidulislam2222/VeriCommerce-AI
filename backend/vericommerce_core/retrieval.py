@@ -6,6 +6,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
+from itertools import zip_longest
 from typing import Any
 
 import numpy as np
@@ -120,7 +121,15 @@ class RetrievalEngine:
             )
         return found
 
-    def search(self, db: Connection, tenant_id: str, request: SearchInput) -> dict[str, Any]:
+    def search(
+        self,
+        db: Connection,
+        tenant_id: str,
+        request: SearchInput,
+        declined: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Supported passages for `request`. When the strict rule supports none and `declined` is a
+        list, it receives a few in-scope passages a second check may consider (see verifier.py)."""
         limit = min(request.limit or self.settings.search_limit, self.settings.max_search_limit)
         eligible = set(eligible_products(db, tenant_id, request.query, request.product_id))
         everything = current_passages(db, tenant_id)
@@ -159,6 +168,8 @@ class RetrievalEngine:
                 aliases.update(re.findall(r"[a-z0-9]+", str(row["sku"]).lower()))
         tokens = self.tokens(request.query, [p["product_name"] for p in passages], aliases)
         if not tokens:
+            if declined is not None:
+                declined.extend(self.decline_candidates(db, tenant_id, passages, [], request.query))
             return {"method": self.status()["method"], "results": [], "retrieval": self.status()}
         tsquery = " | ".join(tokens)
         ranks = db.execute(
@@ -222,6 +233,8 @@ class RetrievalEngine:
         # Only passages with independently matching lexical subject matter are eligible.
         allowed_ids = {identity for identity, _ in lexical}
         if not allowed_ids:
+            if declined is not None:
+                declined.extend(self.decline_candidates(db, tenant_id, passages, considered, request.query))
             return {"method": self.status()["method"], "results": [], "retrieval": self.status()}
         scores = dict(lexical)
         method = self.status()["method"]
@@ -346,17 +359,68 @@ class RetrievalEngine:
         finally:
             self.lock.release()
 
-    def answer(self, db: Connection, tenant_id: str, request: SearchInput) -> dict[str, Any]:
-        search = self.search(db, tenant_id, request)
-        results = search["results"]
+    def decline_candidates(
+        self,
+        db: Connection,
+        tenant_id: str,
+        passages: list[dict[str, Any]],
+        lexical: list[str],
+        query: str,
+    ) -> list[dict[str, Any]]:
+        """A few in-scope passages for the second check: best word matches and best meaning
+        matches, alternated, so neither kind crowds the other out of the bounded set."""
+        by_id = {str(p["passage_id"]): p for p in passages}
+        dense: list[str] = []
+        vector = self.query_vector(db, tenant_id, passages, query)
+        if vector is not None:
+            scored = sorted(
+                (
+                    (-float(np.dot(vector, np.array(p["embedding"], dtype=np.float32))), str(p["passage_id"]))
+                    for p in passages
+                    if p["embedding"] is not None
+                ),
+            )
+            dense = [identity for score, identity in scored if -score >= self.settings.dense_min_similarity]
+        order: list[str] = []
+        for pair in zip_longest(lexical, dense):
+            for identity in pair:
+                if identity is not None and identity in by_id and identity not in order:
+                    order.append(identity)
+        chosen = [citation(by_id[identity]) for identity in order[: self.settings.verifier_max_candidates]]
+        # A variant shares its parent's name; its subtitle ("Blue / Large") tells the check which
+        # product a passage is about. It is removed again before anything is shown.
+        subtitles = {
+            row["id"]: row["subtitle"] or ""
+            for row in db.execute(
+                "SELECT id,fields->>'subtitle' AS subtitle FROM products WHERE tenant_id=%s AND id=ANY(%s)",
+                (tenant_id, list({c["product_id"] for c in chosen})),
+            ).fetchall()
+        }
+        return [{**c, "product_subtitle": subtitles.get(c["product_id"], "")} for c in chosen]
+
+    def abstention(self) -> dict[str, Any]:
+        return {
+            "answer": self.policy["abstention"],
+            "abstained": True,
+            "method": "unsupported_abstention",
+            "citations": [],
+            "retrieval": self.status(),
+        }
+
+    def answer(
+        self,
+        db: Connection,
+        tenant_id: str,
+        request: SearchInput,
+        declined: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        results = self.search(db, tenant_id, request, declined)["results"]
         if not results:
-            return {
-                "answer": self.policy["abstention"],
-                "abstained": True,
-                "method": "unsupported_abstention",
-                "citations": [],
-                "retrieval": self.status(),
-            }
+            return self.abstention()
+        return self.quoted(results, self.policy["answer_method"])
+
+    def quoted(self, results: list[dict[str, Any]], method: str) -> dict[str, Any]:
+        """The answer is the passages' own words with their citations, never generated text."""
         text = "\n\n".join(
             "“"
             + result["text"]
@@ -372,7 +436,7 @@ class RetrievalEngine:
         return {
             "answer": text,
             "abstained": False,
-            "method": self.policy["answer_method"],
+            "method": method,
             "citations": results,
             "retrieval": self.status(),
         }

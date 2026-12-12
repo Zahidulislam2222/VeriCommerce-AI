@@ -64,22 +64,28 @@ def create_draft(
         raise ValueError("No current evidence for that product")
     from .intelligence import inspect_claims
 
-    inspection = inspect_claims(passages, settings)
+    policy = json.loads(settings.policy_path.read_text())
+    # Unverified observations stay searchable but never become product copy.
+    excluded = {label.casefold() for label in policy.get("draft_excluded_labels", [])}
+    drafted = [p for p in passages if p["label"].casefold() not in excluded]
+    if not drafted:
+        raise ValueError("No verified evidence for that product to draft from")
+    # Only the text that will be drafted is checked: excluded passages never reach the copy.
+    inspection = inspect_claims(drafted, settings)
     if inspection["contradictions"] or inspection["blocked_claims"]:
         raise ValueError("Conflicting or critical unsupported claims require human reconciliation")
-    policy = json.loads(settings.policy_path.read_text())
     from .uploads import policy as intelligence_policy
 
     formats = intelligence_policy(settings)["draft_formats"]
     selected_kind = kind or formats["default"]
     if selected_kind == "faq":
-        text = passages[0]["product_name"] + "\n" + formats["faq_heading"] + "\n\n"
+        text = drafted[0]["product_name"] + "\n" + formats["faq_heading"] + "\n\n"
         text += "\n\n".join(
-            formats["faq_question"].format(label=p["label"]) + "\n" + p["text"] for p in passages
+            formats["faq_question"].format(label=p["label"]) + "\n" + p["text"] for p in drafted
         )
     else:
-        text = passages[0]["product_name"] + "\n" + policy["draft_heading"] + "\n\n"
-        text += "\n\n".join(p["text"] for p in passages)
+        text = drafted[0]["product_name"] + "\n" + policy["draft_heading"] + "\n\n"
+        text += "\n\n".join(p["text"] for p in drafted)
     identity = str(uuid4())
     db.execute(
         "INSERT INTO drafts(tenant_id,id,product_id,text,citations,source_fingerprint,method,status) "
@@ -89,7 +95,8 @@ def create_draft(
             identity,
             product_id,
             text,
-            Jsonb([citation(p) for p in passages]),
+            Jsonb([citation(p) for p in drafted]),
+            # The fingerprint covers all current evidence, so any change still makes the draft stale.
             source_fingerprint(passages),
             policy["draft_method"],
         ),

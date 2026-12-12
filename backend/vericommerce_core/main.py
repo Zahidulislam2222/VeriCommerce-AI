@@ -19,7 +19,7 @@ from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
 from . import account_repository as accounts
-from . import account_routes, data_rights, idempotency, operations, repository, shopify_routes
+from . import account_routes, data_rights, idempotency, operations, repository, shopify_routes, verifier
 from .database import tenant_lock, transaction
 from .jobs import enqueue, job_output
 from .models import AnswerFeedback, CatalogInput, DraftInput, EmptyBody, SearchInput
@@ -36,6 +36,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or get_settings()
     configure_logging(config, "api")
     engine = RetrievalEngine(config)
+    if config.verifier_enabled:
+        verifier.prompt(config)  # a broken prompt file fails startup, not a visitor's request
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -197,10 +199,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(
                 503, "The answer assistant is switched off; search, evidence and review still work"
             )
+        declined: list[dict[str, Any]] | None = [] if config.verifier_enabled else None
         with transaction(config, tenant_id) as db:
             # A dedicated budget, so answering cannot exhaust the workspace's general request allowance.
             rate_limit(db, "answers:" + tenant_id, "answers", config.answer_requests_per_minute)
-            return engine.answer(db, tenant_id, body)
+            result = engine.answer(db, tenant_id, body, declined)
+        if not result["abstained"] or not declined:
+            return result
+        # Second check, only after a strict decline. The paid call runs outside any transaction,
+        # and every failure keeps the decline. A workspace's hourly share comes first, so one
+        # visitor cannot spend the day's allowance for everyone.
+        try:
+            with transaction(config, tenant_id) as db:
+                rate_limit(
+                    db, "verifier:" + tenant_id, "verifier", config.verifier_workspace_hourly_cap, hour=True
+                )
+        except HTTPException:
+            return result
+        with transaction(config) as db:
+            day = verifier.reserve(db, config)
+        if day is None:
+            return result
+        picked, cost = verifier.ask(config, body.query, declined)
+        with transaction(config, tenant_id) as db:
+            verifier.record_cost(db, day, cost)
+            # Evidence may have changed during the call: quote only passages that are still current.
+            current = {str(p["passage_id"]) for p in repository.current_passages(db, tenant_id)}
+        chosen = [
+            {key: value for key, value in declined[i].items() if key != "product_subtitle"}
+            for i in picked
+            if declined[i]["passage_id"] in current
+        ]
+        if not chosen:
+            return result
+        return engine.quoted(chosen, engine.policy["checked_answer_method"])
 
     @app.post("/api/answers/feedback", status_code=201)
     def answer_feedback(body: AnswerFeedback, tenant_id: Tenant) -> dict[str, Any]:
