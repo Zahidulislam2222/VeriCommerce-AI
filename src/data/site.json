@@ -126,7 +126,7 @@
     "eyebrow": "04 / THE RESEARCH LAB",
     "title": "Curiosity,",
     "emphasis": "with a control group.",
-    "description": "Our roadmap brings retrieval, model training and agent experiments into a separate research environment, where improvement has to be measured.",
+    "description": "Retrieval, model training and agent experiments run in a separate research environment, where improvement has to be measured before anything is promoted.",
     "items": [
       {
         "number": "01",
@@ -144,7 +144,7 @@
         "detail": "Every candidate meets a baseline. Every regression stays in the record."
       }
     ],
-    "caption": "Training and expanded benchmarks are roadmap work. The evidence engine already provides local retrieval and ten curated regression checks.",
+    "caption": "Five reproducible model experiments ran on local hardware with generated data and are published in the model registry. None is served to users until it meets the promotion rule.",
     "button": "Explore the research roadmap"
   },
   "faq": {
@@ -160,11 +160,11 @@
       },
       {
         "question": "Will this work with Shopify?",
-        "answer": "The read-only connector supports an explicitly configured Shopify app and permitted store. Connection status, granted scopes and sync history are visible in the workspace. Product publishing and store mutations remain later phases; a configured connector is not proof of a completed store connection."
+        "answer": "The store connection supports an explicitly configured Shopify app and permitted store, with connection status, granted scopes and sync history visible in the workspace. Publishing is a separate step: an approved description can be published to the one Shopify development store that the operator has configured for publishing after a second-factor confirmation, read back and reversed; an operator kill switch can pause it."
       },
       {
         "question": "What is running in the research layer?",
-        "answer": "The engine compares keyword, dense, hybrid and deterministic reranking with explicit context traces. A frozen synthetic corpus has 200 questions and a 64-question test split; its owner-delegated AI review is not independent human validation. Fine-tuning and agent training remain planned work."
+        "answer": "The engine compares keyword, dense, hybrid and deterministic reranking with explicit context traces. A frozen synthetic corpus has 200 questions and a 64-question test split; its owner-delegated AI review is not independent human validation. Five model experiments have run in the model lab; none serves users until it beats the current model on held-out data."
       }
     ]
   },
@@ -208,7 +208,7 @@
     "resetNotice": "Browser workspace approvals have been reset.",
     "workspaceDescription": "Your collection, with the context it deserves.",
     "demoNotice": "Collection workspace · approvals stay in this browser · use the evidence engine for server-persisted work.",
-    "aboutText": "VeriCommerce AI connects product information to versioned evidence and explicit content review. This collection workspace stores approvals in your browser. The evidence engine provides account workspaces, bounded ingestion, retrieval and review controls. A read-only Shopify connection requires configuration; model training and publishing remain later phases."
+    "aboutText": "VeriCommerce AI connects product information to versioned evidence and explicit content review. This collection workspace stores approvals in your browser. The evidence engine provides account workspaces, bounded ingestion, retrieval and review controls. Shopify store connections are read-only; publishing to the one operator-configured Shopify development store is a separate, guarded step, and a model lab records measured experiments."
   },
   "labels": {
     "app01": "Skip to content",
@@ -222,7 +222,7 @@
     "app09": "See the connection",
     "app10": "A DETAIL, IN CONTEXT",
     "app11": "Connected to the product sheet, revision 1.2.",
-    "app12": "A planned space for deliberate experiments.",
+    "app12": "A research space where every experiment is measured.",
     "app13": "A little more",
     "app14": "About this workspace",
     "app15": "Back to top",
@@ -258,8 +258,8 @@
     "workspace45": "Product description",
     "workspace46": "Product collection / Browser workspace",
     "workspace47": "THE SUPPORTING PASSAGE",
-    "workspace48": "THE RESEARCH LAB / PLANNED CAPABILITY",
-    "workspace49": "PLANNED RESEARCH",
+    "workspace48": "THE RESEARCH LAB / MEASURED EXPERIMENTS",
+    "workspace49": "MEASURED RESEARCH",
     "workspace50": "RESEARCH ENGINEERING ROADMAP",
     "workspace51": "Improvement needs evidence.",
     "workspace52": "IN THE ROADMAP",

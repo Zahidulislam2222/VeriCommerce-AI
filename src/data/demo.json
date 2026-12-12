@@ -199,21 +199,21 @@
   },
   "lab": {
     "title": "A place to question the answer.",
-    "description": "Research milestones are defined before new models are promoted. Open the evidence engine for measured current retrieval checks.",
+    "description": "Research milestones are measured before any model is promoted. Open the evidence engine for current retrieval checks.",
     "milestones": [
       {
-        "label": "Retrieval evaluation",
-        "detail": "Expand beyond the ten curated regression questions with independent product-family splits."
+        "label": "Evaluation",
+        "detail": "Measured on a 200-question frozen corpus and a 96-task challenge set with product-family splits."
       },
       {
         "label": "Model adaptation",
-        "detail": "Compare a base model with an adapter using held-out quality, regressions, latency and cost."
+        "detail": "A LoRA adapter was compared with its base model on held-out quality and critical errors; it is eligible for review but not served until it passes the promotion rule."
       },
       {
         "label": "Agent reliability",
-        "detail": "Test bounded tools, interruption recovery and approval boundaries before enabling merchant writes."
+        "detail": "A simulator rejected every forged publish; store writes stay behind approval and a second-factor confirmation."
       }
     ],
-    "caption": "No comparative model-quality percentages are claimed here. Future experiments require reproducible datasets, configurations and results."
+    "caption": "No comparative model-quality percentages are claimed here; measured results, with their datasets and limits, are in the model registry and the lab documentation."
   }
 }

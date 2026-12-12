@@ -1,6 +1,8 @@
 # Architecture and current capabilities
 
-VeriCommerce AI stores evidence before producing content. As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. Accounts, uploads, context/retrieval, temporal content review and read-only Shopify retain the React/TypeScript, FastAPI, PostgreSQL, durable-worker and pinned CPU embedding architecture. The security patch changes the cryptographic dependency and CI advisory gate; API version 0.2.0 and evidence formats remain unchanged. [Release evidence](RELEASE-VERIFICATION.md) separates current verification from the preceding integrated expansion. Training and store publishing remain later work.
+VeriCommerce AI stores evidence before producing content. **Current release (2026-12-12): version 0.3.0, `20261212-phase10-08`**, which adds account protection and data rights, guarded publishing to one operator-configured development store, the model lab and registry, recommendations and the every-part answer rule; see [release evidence](RELEASE-VERIFICATION.md). The paragraph below is the dated October record.
+
+As verified on 2026-10-18, release `20261018-public-refresh-02` was live from source `26b955`, with 228 matching deployed artifacts, eight verified HTTPS routes and four healthy constrained services. Accounts, uploads, context/retrieval, temporal content review and read-only Shopify retain the React/TypeScript, FastAPI, PostgreSQL, durable-worker and pinned CPU embedding architecture. The security patch changes the cryptographic dependency and CI advisory gate; API version 0.2.0 and evidence formats remain unchanged. [Release evidence](RELEASE-VERIFICATION.md) separates current verification from the preceding integrated expansion. Training and store publishing were added in version 0.3.0.
 
 ```mermaid
 flowchart LR
@@ -20,17 +22,17 @@ flowchart LR
     Approve --> Export[JSON export with provenance]
 ```
 
-> **Audit note, 2026-12-10.** The public site and API version endpoint answered on this date; release identity and artifact parity were last verified on 2026-10-18. Sections "Deployment and trust boundaries", "Data ownership", "Time, retry and admission budgets", "Decisions and review triggers", "Known design debts" and "Planned architecture for phases 6–10" were added by the 2026-12-10 engineering-baseline audit. Objectives and workload numbers are owned by [operations](OPERATIONS.md) and [capacity](SCALABILITY-AND-COST.md) and are not repeated here.
+> **Audit note, 2026-12-10.** The public site and API version endpoint answered on this date; release identity and artifact parity were last verified on 2026-10-18. Sections "Deployment and trust boundaries", "Data ownership", "Time, retry and admission budgets", "Decisions and review triggers", "Known design debts" and "Architecture added in phases 6–10" were added by the 2026-12-10 engineering-baseline audit and updated for version 0.3.0 on 2026-12-12. Objectives and workload numbers are owned by [operations](OPERATIONS.md) and [capacity](SCALABILITY-AND-COST.md) and are not repeated here.
 
 ## Access and persistence
 
 Temporary browser workspaces use an opaque HttpOnly, Secure, SameSite cookie; only its hash is stored. Their default lifetime is 12 hours and the worker removes expired temporary data. Clearing cookies loses access without immediately deleting server data.
 
-Separate account sessions and persistent workspace memberships are deployed. Salted scrypt password hashes, bounded password concurrency, login attempt limits and session limits protect the identity boundary. Owners read/edit/approve/manage memberships and the connector; reviewers read/approve, editors read/edit and viewers read. Persistent data survives logout/session expiry. As built on the resumption-gate branch (not yet deployed as of 2026-12-10): email verification and password recovery by single-use emailed links; TOTP second factor with ten hashed single-use recovery codes, required within a recent window for owner and approval actions; invitations recorded by email address and accepted at sign-in or confirmation, with no email sent and the same response for known and unknown addresses; account export covering every workspace table; and three separate operations tokens for status, backup records and erasure reads.
+Separate account sessions and persistent workspace memberships are deployed. Salted scrypt password hashes, bounded password concurrency, login attempt limits and session limits protect the identity boundary. Owners read/edit/approve/manage memberships and the connector; reviewers read/approve, editors read/edit and viewers read. Persistent data survives logout/session expiry. Added by the resumption gate and live since version 0.3.0 (2026-12-11): email verification and password recovery by single-use emailed links; TOTP second factor with ten hashed single-use recovery codes, required within a recent window for owner and approval actions; invitations recorded by email address and accepted at sign-in or confirmation, with no email sent and the same response for known and unknown addresses; account export covering every workspace table; and three separate operations tokens for status, backup records and erasure reads.
 
 Account identity and current membership select the tenant. `X-Workspace-ID` lets a browser tab reject requests after another tab changes its active workspace; it is an expectation, never an authorization credential. Protected mutations recheck permissions under the tenant lock so membership revocation serializes with writes. Identified reviewer accounts are required for image, relation and benchmark approvals.
 
-Every tenant transaction sets a local tenant context. Forced PostgreSQL row-level security covers 19 tenant tables; seven service-global application tables instead rely on their authorized API paths. Both complement application filters. The runtime role is neither superuser nor BYPASSRLS; migration uses a separate administrator. API/worker do not receive a Docker socket or administrator DSN. PostgreSQL explains owner/superuser exceptions, which is why restricted-role checks matter: [row security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html).
+Every tenant transaction sets a local tenant context. Forced PostgreSQL row-level security covers 23 tenant tables (version 0.3.0); 15 service-global application tables instead rely on their authorized API paths. Both complement application filters. The runtime role is neither superuser nor BYPASSRLS; migration uses a separate administrator. API/worker do not receive a Docker socket or administrator DSN. PostgreSQL explains owner/superuser exceptions, which is why restricted-role checks matter: [row security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html).
 
 Configured origin, JSON body, request-rate and workspace quotas restrict writes. Limits cap admission/storage, not simultaneous-user capacity. Reverse-proxy trust is explicitly bounded; an observed edge address is not automatically the original visitor.
 
@@ -63,7 +65,7 @@ The context API separately compares keyword, dense, hybrid and deterministic rer
 
 ## Shopify boundary
 
-The connector permits only `read_products`. Single-use expiring OAuth state binds browser, account session, selected workspace and shop; callback HMAC and returned shop identity are checked. Encrypted credentials bind workspace/shop; refresh/expiry, bounded pagination/throttling and a pinned API version are explicit transport concerns. An actual expired-token refresh retained exactly `read_products`, with rotated access/refresh credentials recorded in protected private recovery storage. Real OAuth installation and initial development-store synchronization passed: 23 parents and 38 variants produced 61 products, 23 sources and 206 passages. Actual SKU/color constraints selected the intended child evidence and returned a cited answer. A three-citation FAQ was blocked from preapproval export, then approved and exported with unchanged text and no publishing. Review was performed by the delegated agent. Two real HMAC-verified `products/update` events were durably applied after an explicitly approved Shopify Admin title change and restoration. Parent/child titles returned to their originals, the earlier draft was blocked from export with 409, and a subsequent full sync matched every canonical product record. These two Admin saves were separate from the connector, which made no product-write calls. Replay/delete/order/uninstall tests retain their separate provider-fixture scope.
+The catalog connector permits only `read_products`; guarded publishing uses a separate `write_products` connection limited to an allowlisted development store (see the [API](CORE-API.md#guarded-publishing-phase-6)). Single-use expiring OAuth state binds browser, account session, selected workspace and shop; callback HMAC and returned shop identity are checked. Encrypted credentials bind workspace/shop; refresh/expiry, bounded pagination/throttling and a pinned API version are explicit transport concerns. An actual expired-token refresh retained exactly `read_products`, with rotated access/refresh credentials recorded in protected private recovery storage. Real OAuth installation and initial development-store synchronization passed: 23 parents and 38 variants produced 61 products, 23 sources and 206 passages. Actual SKU/color constraints selected the intended child evidence and returned a cited answer. A three-citation FAQ was blocked from preapproval export, then approved and exported with unchanged text and no publishing. Review was performed by the delegated agent. Two real HMAC-verified `products/update` events were durably applied after an explicitly approved Shopify Admin title change and restoration. Parent/child titles returned to their originals, the earlier draft was blocked from export with 409, and a subsequent full sync matched every canonical product record. These two Admin saves were separate from the connector, which made no product-write calls. Replay/delete/order/uninstall tests retain their separate provider-fixture scope.
 
 Normalized parent products retain catalog/media observations. Stable variant child products carry exact SKU and authoritative named Color options; titles/images cannot infer color. Parent-plus-SKU/color selection exposes only eligible child passages to retrieval. Removed/deleted/uninstalled products are tombstoned; their drafts, relations and image approvals become stale while historical identifiers/citations remain. Manual input cannot overwrite the provider namespace or attach a manual child to a provider parent.
 
@@ -122,7 +124,7 @@ Results are quotations, not a verdict that a conflicting source is true. Unknown
 
 ## Database and consistency choices
 
-PostgreSQL is the durable source of truth for identities, memberships, product/source state, immutable revisions, citations, approvals and jobs. The 26 application tables comprise 19 forced-RLS tenant tables and seven service-global tables protected by API authorization; migration metadata is a separate 27th table. The restricted runtime owns no public relations and cannot become a privileged role. Migration uses a separate administrator, an advisory schema lock and six immutable hash-checked transactional SQL migrations.
+PostgreSQL is the durable source of truth for identities, memberships, product/source state, immutable revisions, citations, approvals and jobs. Version 0.3.0 has 38 application tables: 23 forced-RLS tenant tables and 15 service-global tables protected by API authorization (version 0.2.0 had 26: 19 and seven); migration metadata is a separate 39th table. The restricted runtime owns no public relations and cannot become a privileged role. Migration uses a separate administrator, an advisory schema lock and ten immutable hash-checked transactional SQL migrations (`001`–`010`).
 
 UUID and composite identifiers, unique/hash constraints, explicit source/current-revision pointers and tombstones support deduplication and stale-evidence checks. JSONB retains product, claim and job payloads; some references remain validated by application schemas rather than foreign keys. `timestamptz` records instants with UTC runtime settings. There is no payment ledger or monetary arithmetic path. English generated `tsvector`/GIN indexes support lexical retrieval; `REAL[]` vectors support bounded local candidate ranking, not an indexed vector database. Relations, citations and versions retain lineage when evidence leaves current retrieval.
 
@@ -199,10 +201,11 @@ flowchart TB
         LAM["AWS validator: authenticated invoke"]
         RUN["GCP benchmark: removed after its run"]
     end
-    OFF[("Operator machine: encrypted dumps, manual today")]
+    OFF[("Operator machine: nightly encrypted dumps, 30-archive retention")]
     U -->|HTTPS| EDGE --> GW --> WEB --> API --> PG
     SP -->|"HMAC-signed webhooks"| EDGE
     API -->|"read-only GraphQL, bounded"| SP
+    WRK -->|"guarded description write and read-back, development store only"| SP
     WRK --> PG
     WRK --> PAR
     PG --- DBV
@@ -218,11 +221,13 @@ Trust boundaries, outermost first:
 |---|---|---|---|
 | Network → edge → gateway | Browser requests, signed webhooks | Public and origin TLS, security headers, body limit, request-rate limit, origin and fetch-site checks on mutations | No web application firewall rule set of our own; bot controls are rate limits only |
 | Gateway → project stack | Proxied requests | Loopback-only published port, explicit trusted-proxy address, per-site gateway file | Shared gateway is operated for several projects; another project's change is detected, not prevented |
-| API/worker → database | SQL as a restricted role | Forced row-level security on tenant tables, transaction-local tenant context, no schema ownership, separate migration administrator | Transport encryption inside the private network is off; lock and idle timeouts are unset |
+| API/worker → database | SQL as a restricted role | Forced row-level security on tenant tables, transaction-local tenant context, no schema ownership, separate migration administrator | Transport encryption inside the private network is off; statement, lock and idle-in-transaction timeouts are set (see time budgets below) |
 | Worker → parser child | Untrusted file bytes in, JSON result out | Memory, CPU, wall-time, page, pixel and result-size limits; JSON-only pipe; fail closed | No network egress control specific to the child beyond the container's |
 | API → Shopify | OAuth exchange, read-only queries | One-use bound state, pinned API version, encrypted tokens bound to workspace and shop, bounded pages and retries | Remote uninstall/revocation is not asserted by local disconnect |
+| Worker → Shopify (publishing) | One approved product description per publication, development store only | Separate `write_products` credential outside any model tool, approver's second-factor confirmation, read before and after the write, kill switch re-checked in the commit | Publishing to merchant stores |
+| API → outside model (answer check, optional) | The question and up to six passages with product names | Daily, cost and per-workspace caps; 6 s timeout; training-data collection declined; reply validated to passage labels only | A data processing agreement with the provider |
 | Project → clouds | Synthetic fixtures only | Authenticated invocation, no merchant data, independent of the primary path | Infrastructure state is local and unencrypted; no remote locking |
-| Operator → server | Deployment and recovery | Key-based access, immutable release manifests, drift check before change | No second operator; credential rotation and revocation drills not performed |
+| Operator → server | Deployment and recovery | Key-based access, immutable release manifests, drift check before change | No second operator; the live runtime database password was rotated in Phase 9 with the old value proven rejected; wider revocation drills not performed |
 
 One server is a single failure domain for the whole application. Database and
 application share that host, so a host loss is an outage and, without a current
@@ -232,18 +237,17 @@ off-server backup, data loss.
 
 | Data | Source of truth | Derived copies | Deletion today |
 |---|---|---|---|
-| Accounts, sessions, memberships | PostgreSQL identity tables | None | Logout and expiry remove sessions; no account deletion or export endpoint |
-| Products, variants | PostgreSQL; for connected stores the provider record wins and manual input cannot overwrite its namespace | Search vectors, embeddings | Tombstone on provider delete or uninstall; history retained |
-| Sources and revisions | PostgreSQL immutable revisions with current pointers | Passages, text-search vectors, embeddings | Source delete tombstones current evidence and clears uploaded bytes; extracted historical revisions remain |
-| Uploaded original files | Private storage, tenant scoped | Extracted revisions | Cleared on source delete |
-| Drafts, approvals, exports | PostgreSQL, bound to cited revisions | Exported JSON held by the user | Invalidated when evidence changes; no user-initiated erase |
-| Jobs and audit events | PostgreSQL | None | Bounded by quota trimming |
+| Accounts, sessions, memberships | PostgreSQL identity tables | None | Logout and expiry remove sessions; the account holder can export their data and delete the account, unless they are the last owner of a workspace that has other members (erasure log re-applied by the restore procedure) |
+| Products, variants | PostgreSQL; for connected stores the provider record wins and manual input cannot overwrite its namespace | Search vectors, embeddings | Removed with their workspace when an account deletion removes it; otherwise tombstone on provider delete or uninstall; history retained |
+| Sources and revisions | PostgreSQL immutable revisions with current pointers | Passages, text-search vectors, embeddings | Removed with their workspace when an account deletion removes it; otherwise source delete tombstones current evidence and clears uploaded bytes; extracted historical revisions remain |
+| Uploaded original files | Private storage, tenant scoped | Extracted revisions | Cleared on source delete or with their workspace |
+| Drafts, approvals, exports | PostgreSQL, bound to cited revisions | Exported JSON held by the user | Invalidated when evidence changes; removed with their workspace when an account deletion removes it |
+| Jobs and audit events | PostgreSQL | None | Bounded by quota trimming; removed with their workspace |
 | Webhook receipts | PostgreSQL, keyed by delivery identifier and body hash | None | Bounded by quota |
-| Backups | Encrypted archives on the operator machine | None | Manual; retention policy is planned only |
+| Backups | Encrypted archives on the operator machine | None | The nightly backup job (operator-side, outside this repository) keeps the newest 30 archives, each restored in a drill before older ones are deleted; manual archives are kept |
 | Assistant question history | Browser page memory, at most six questions | None | Cleared on reload, restart or workspace change; nothing stored server-side |
 
-Deletion and export for accounts and workspaces, with propagation to derived
-copies and backups, are required before real merchant data (roadmap gate G12).
+Account and workspace export and deletion exist since version 0.3.0 (gate G12), with an erasure ledger re-applied after a restore. Propagation to exported copies outside the service remains the recipient's responsibility.
 
 ## Time, retry and admission budgets
 
@@ -262,6 +266,8 @@ frontend `src/config.ts`, proxy values injected from the deployment descriptor.
 | Worker job | 120 s lease, 30 s heartbeat timeout | 3 attempts, fixed 3 s delay | Per-tenant job quota; least-recently-visited rotation over workspaces that have work |
 | Worker → parser | 10 s wall time | None; job-level attempts apply | Upload bytes, pixels, pages, text and result size |
 | Embedding inference | 5 s per query, then lexical fallback | None | Batch size; one inference at a time per instance |
+| API → answer check | 6 s per call | None | 500 checks and US$0.045 per day; 40 per workspace per hour |
+| Worker → Shopify publishing | 10 s per call | One write per attempt; a throttled write ends the attempt and the next attempt reads the store first | One change in flight per product |
 
 Retries do not multiply across layers today: writes are never retried by the
 browser, provider retries stay inside the 30-second operation deadline, and job
@@ -278,7 +284,7 @@ idle-in-transaction waits gained deadlines in the 2026-12-10 resumption gate.
 | PostgreSQL for records, job queue, text search and small vectors | Message broker, search engine, vector index or database | One store to operate and back up; queue and search share its capacity | Queue-age or search-latency objective is missed because of database contention, or the corpus outgrows exact candidate scoring |
 | Hand-written SQL with hash-verified migrations | ORM with generated migrations | Explicit SQL and mapping code; full control of locks and policies | Migration volume makes hand-review error-prone |
 | New connection per transaction | Application pool or external pooler | Measured on 2026-12-10 against local PostgreSQL 17 over loopback TCP (300 runs each): opening a connection per transaction costs p50 12.8 ms / p95 24.1 ms, against 1.5 / 2.0 ms on a reused connection. Tenant context is set transaction-locally and reads empty after commit, so a pool would not carry it across requests | Interactive latency budget is exceeded by connection time, or connections approach the engine limit |
-| Extractive cited answers with a pinned local CPU encoder | Hosted generative model | No per-request provider charge and no data leaving the server; limited synthesis; two recorded relevance misses | Owner-approved budget, provider data review, and a held-out evaluation showing a gain |
+| Extractive cited answers with a pinned local CPU encoder | Hosted generative model | No per-request provider charge and no data leaving the server for the strict rule; limited synthesis. Since `-07` an optional, capped answer check sends the question and up to six passages to an outside model that may only choose passages ([AI assistant](AI-ASSISTANT.md)) | Owner-approved budget, provider data review, and a held-out evaluation showing a gain |
 | Compose stack on one shared server | Kubernetes, managed platform services | Single failure domain; manual scaling; lowest cost | An availability objective a single host cannot meet, or a measured capacity ceiling, with approved spend |
 | Unencrypted database transport on the private Compose network | `sslmode=verify-full` with a private certificate authority | Database traffic stays on one host's internal bridge network; PostgreSQL publishes no host port. Encryption would protect only against an attacker already on the host | The database moves to another host or a managed service, or the network is shared with untrusted containers |
 | Opaque server-side sessions in cookies | Self-contained signed tokens | A database read per request; immediate revocation | Read cost becomes material at measured scale |
@@ -293,8 +299,7 @@ measured trigger above and separate cost approval.
 
 ## Known design debts
 
-Found by the 2026-12-10 source audit. Status after the resumption-gate work of
-the same day, which is committed but not yet deployed:
+Found by the 2026-12-10 source audit. Status after the resumption-gate work, which is live since version 0.3.0:
 
 - Partly resolved: structured JSON logs with request identifiers and a
   token-protected status check exist. There are still no metrics or traces.
@@ -318,9 +323,9 @@ the same day, which is committed but not yet deployed:
   whether an address exists. Without email delivery it keeps the immediate
   sign-in behaviour.
 
-## Planned architecture for phases 6–10
+## Architecture added in phases 6–10
 
-Planned, not implemented. Each element is accepted only through its phase gate.
+This diagram was drawn as the plan for phases 6–10, which shipped in version 0.3.0: guarded publishing with a separate credential, read-back and a kill switch; the model and dataset registry (no model is promoted to serving); structured logs with correlation identifiers; and scheduled encrypted off-server backups with a restore drill. Alert delivery by email was verified for a manually started status check (scheduled-run failures were not separately forced); metrics and a synthetic user journey are not yet in place; see the [roadmap](ROADMAP.md). Publishing's exact contract is in the [API reference](CORE-API.md#guarded-publishing-phase-6).
 
 ```mermaid
 flowchart LR

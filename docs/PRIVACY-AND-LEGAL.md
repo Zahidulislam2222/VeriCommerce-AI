@@ -4,18 +4,19 @@ Operator: **Zahidul Islam**. Contact [muhammadzahidulislam2222@gmail.com](mailto
 
 ## Current data handling
 
-The expanded live application includes the account, upload and read-only connector
+The live application includes the account, upload, read-only connector, development-store publishing and optional answer-check
 handling below. External integration, recovery and release-specific checks are
 recorded separately in [release evidence](RELEASE-VERIFICATION.md).
 
 | Data | Purpose / current treatment |
 |---|---|
 | Opaque access cookie and server token hash | Select temporary isolated workspace; configured12h expiry |
-| Account email, scrypt password hash, memberships and opaque session hash | Persistent workspace access with owner/reviewer/editor/viewer permissions; no email verification or password-reset service |
+| Account email, scrypt password hash, memberships, opaque session hash, encrypted second-factor secret and one-time recovery codes | Persistent workspace access with owner/reviewer/editor/viewer permissions; email verification and password recovery by single-use tokens; own-data export and account deletion |
 | Product/source/passages/revisions | Ingestion, current-evidence retrieval, lineage and changed-source invalidation |
 | Drafts, citations, job/evaluation state | Durable work, approval/export and measured regression |
 | Private uploaded bytes and parsed document text | Bounded CSV/JSON/PDF/static-raster processing; validated images served only to the authorized workspace |
-| Shopify app credentials and encrypted store token | Read-products-only authorization; no customer/order access or publishing permission |
+| Shopify app credentials and encrypted store token | Catalog connection: `read_products` only, no customer or order access. Separate publishing connection: approved product-description writes to an allowlisted development store only |
+| Answer-check request (when enabled) | The question and up to six passages with their product names go to OpenRouter and the provider it routes to (Anthropic or a cloud host of the same Claude model); the application keeps only daily counts and cost, not the text |
 | Audit metadata | Action/entity/time; application audit excludes raw source/query text and cookie tokens |
 | Rate-limit keys | Abuse bounds; hashed identifiers do not automatically become anonymous data |
 | Browser storage | Browser workspace approvals; clearing it does not clear server state |
@@ -32,7 +33,7 @@ The worker purges expired temporary workspace records and dependent live data. P
 | Data class | Current lifecycle | Operational decision still needed |
 |---|---|---|
 | Temporary workspace | Configured 12-hour access expiry; worker purges expired workspace data | Verify cleanup timeliness and all external log/backup copies |
-| Account and persistent workspace | Session expiry/logout ends access without deleting stored work | Document account closure, authority checks, retention period and legal holds |
+| Account and persistent workspace | Session expiry/logout ends access without deleting stored work; the account holder can export their data and delete the account; the erasure log is re-applied by the documented restore procedure | Set a retention period for inactive accounts and document legal holds |
 | Source/upload | Source deletion removes original bytes and current eligibility; extracted revision history remains | Separate evidence retirement from an applicable erasure request and reconcile dependent records |
 | Shopify connection/import | Disconnect removes local credentials; imported evidence retirement excludes active records while historical provenance may remain | Review remote app removal, vendor retention and the applicable distribution/compliance path |
 | Exports and backups | Exported files can leave operator control; dated encrypted recovery copies are retained | Set expiry, key recovery, restore-time deletion replay and recipient responsibilities |
@@ -40,14 +41,14 @@ The worker purges expired temporary workspace records and dependent live data. P
 
 Maintain a private processing register with purpose, controller/processor role, data categories, users/recipients, processing and support regions, vendor/subprocessor terms, lawful basis where required, retention trigger, deletion owner and proof. Review it before accepting a new data class, adding a region/vendor, enabling optional tracking, or changing model use. Restoration must reapply accepted deletion records before exposing data; keeping every historical source forever is not a default answer to a valid erasure obligation.
 
-Use generated or explicitly permitted non-sensitive inputs. Do not upload customer records, health data, payment details, credentials or confidential merchant material. Temporary access has no recovery; loss of the cookie can prevent retrieval. Account access has no password-reset service. Export needed content separately.
+Use generated or explicitly permitted non-sensitive inputs. Do not upload customer records, health data, payment details, credentials or confidential merchant material. Temporary access has no recovery; loss of the cookie can prevent retrieval. Account holders can recover access by email and can export or delete their data. Export needed content separately.
 
 The current permitted-store connection imports product catalog data only. Account
 email and access metadata remain personal data even when product examples are
 synthetic. Before real merchant use, establish user/processing/support locations,
 controller/processor roles, vendor agreements and subprocessors, transfer basis,
 retention and rights-request procedures. These contractual and operational checks
-are pending. Application administrator MFA is absent; provider-account MFA and
+are pending. Workspace owners use authenticator two-step sign-in; provider-account MFA and
 disk encryption have not been verified. Encrypted tokens and tested encrypted
 backups do not establish encryption of every stored record or complete legal
 compliance. [EDPB small-business guidance](https://www.edpb.europa.eu/sme_en).
@@ -80,6 +81,24 @@ HIPAA assessment is relevant only if the service's actual role and data bring it
 
 Assess children's-data rules if a service is directed to children or has relevant actual knowledge. The current interface is intended for business/product information and does not provide a children's-data consent system. [FTC COPPA guidance](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions).
 
+## Other laws and platform terms
+
+This summary records which further rules were considered and how they apply to the service as it operates today. It is engineering assessment, not legal advice.
+
+| Rule | Applies today? | Current treatment |
+|---|---|---|
+| EU AI Act, Regulation (EU) 2024/1689 ([text](https://eur-lex.europa.eu/eli/reg/2024/1689/oj)) | Likely, for transparency | Article 50 requires people to be told when they interact with an AI system; its transparency duties apply from 2 August 2026 under the adopted timetable (check the current consolidated text, as amendments were proposed in 2025). The Article 4 AI-literacy duty has applied since 2 February 2025 under the same timetable. Both assistants state that they are automated; the workspace assistant also says that an outside model may choose quotations, and public help says it uses no AI model. Product Q&A and drafting are not listed high-risk uses; reassess before adding profiling, recommendations that affect people's access to services, or generated content |
+| European Accessibility Act, Directive (EU) 2019/882 ([text](https://eur-lex.europa.eu/eli/dir/2019/882/oj)) | Assess before selling to EU consumers | Applies from 28 June 2025 to e-commerce services offered to consumers; microenterprises offering services are exempt. The interface targets WCAG 2.2 AA; see [accessibility](ACCESSIBILITY.md) |
+| EU ePrivacy rules on device storage ([Directive 2002/58/EC](https://eur-lex.europa.eu/eli/dir/2002/58/oj)) | Yes | Only strictly necessary storage (session cookie, local approvals) is used, so no consent banner is needed; any future analytics needs prior consent |
+| EU Digital Services Act ([Regulation (EU) 2022/2065](https://eur-lex.europa.eu/eli/reg/2022/2065/oj)) | Assess if offered to EU users | Storing user uploads at the user's request makes the service a hosting service, which carries notice-and-action and related hosting duties (Articles 11–18; transparency reporting under Article 15 does not apply to micro and small enterprises). Workspaces are private and nothing is publicly disseminated, so the additional online-platform duties do not apply today |
+| FTC Act Section 5, including AI claims ([FTC AI guidance](https://www.ftc.gov/industry/technology/artificial-intelligence)) | Yes | Marketing and documentation state measured results with their scope (for example, that an evaluation ran on a generated catalog and was written by an AI agent) and keep targets separate from facts; no general accuracy or revenue claims are made |
+| CAN-SPAM Act ([FTC guide](https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business)) | Limited | Only transactional account emails (verification, recovery) are sent; no marketing email. Add opt-out handling before any marketing email |
+| Americans with Disabilities Act ([DOJ web guidance](https://www.ada.gov/resources/web-guidance/)) | Assess for US commercial use | No specific web regulation for private businesses; WCAG is the common benchmark and is the project's target |
+| US state privacy laws (for example [California](https://cppa.ca.gov/)) | Not at current scale | Most apply above thresholds of consumers or revenue that the service does not reach; reassess when merchant or customer data is accepted |
+| Colorado AI Act ([SB 24-205](https://leg.colorado.gov/bills/sb24-205)) and similar state AI laws | Not for current uses | Aimed at high-risk AI in consequential decisions (employment, credit, housing and similar), which the service does not make |
+| Shopify API License and Terms ([terms](https://www.shopify.com/legal/api-terms)) | Yes | Requests only the scopes it needs (`read_products`; `write_products` for development-store publishing); no customer data, so Shopify's protected customer data requirements are not triggered |
+| PCI DSS ([PCI SSC](https://www.pcisecuritystandards.org/)) | No | The service never receives, stores or transmits payment card data |
+
 ## Release requirements before handling merchant/customer personal data
 
 Complete a data map and retention schedule, contractual role/DPA and subprocessor review, rights/takedown workflow, transfer assessment, credential encryption/key management, incident notification process and independently tested deletion/restoration controls. Publish accurate operator disclosures where legally required; do not invent an office, registration, certification or governing jurisdiction.
@@ -96,4 +115,4 @@ Keep model/dataset provenance, intended use, limitations and human approval visi
 
 ## Outside answer check (2026-12-12)
 
-When enabled (`VC_VERIFIER_ENABLED`), a workspace question the strict rule declines may be sent with up to six short passages from that workspace to OpenRouter, which forwards them to Anthropic (Claude Haiku 5.5). Each request declines training-data collection. No account data (email, names, IDs) is sent. Demo workspaces hold generated data. An owner workspace connected to a real store sends that store's catalog text. Before real customer data is used, the operator must confirm OpenRouter's and Anthropic's processing terms, data locations and retention for that use. That review has not been done; it is a legal/contract gap, not a verified control. The public privacy page states this flow.
+When enabled (`VC_VERIFIER_ENABLED`), a workspace question the strict rule declines may be sent with up to six short passages from that workspace, with their product names, to OpenRouter, which routes them to a provider hosting Anthropic's Claude Haiku 5.5 (Anthropic or a cloud host of the same model). Each request declines training-data collection. No account data (email, names, IDs) is sent. Temporary workspaces hold generated data. An owner workspace connected to a real store sends that store's catalog text. Before real customer data is used, the operator must confirm OpenRouter's and Anthropic's processing terms, data locations and retention for that use. That review has not been done; it is a legal/contract gap, not a verified control. The public privacy page states this flow.

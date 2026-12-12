@@ -5,20 +5,20 @@
 Work stopped on 2026-10-18 and resumed with an audit on 2026-12-10. The audit
 compared the repository, records and running application with the owner's
 engineering baseline. This section is the current reading of the plan; dated
-ledgers below it are history and keep their original wording.
+ledgers below it are history and keep their original wording, except that on 2026-12-12 a few verbs were replaced with "show" or "prove" for consistent public wording.
 
 | Phase | Status (phases 1–5 on 2026-12-10, phases 6–10 on 2026-12-11) | What still blocks "complete" |
 |---|---|---|
-| 1 Foundation | Application live; exit clauses met | Account recovery, email verification and administrator MFA are absent (moved into the resumption gate and Phase 6 entry). |
-| 2 Evidence ingestion | Application live; exit clauses met with agent review | Independent human label validation; automatic backup schedule and retention. |
-| 3 Shopify read-only | Application live; exit clauses met | None for read-only scope. Store credentials must be re-verified after the pause. |
+| 1 Foundation | Application live; exit clauses met | None: account recovery, email verification and two-step sign-in shipped through the resumption gate in 0.3.0. |
+| 2 Evidence ingestion | Application live; exit clauses met with agent review; nightly encrypted off-server backup since Phase 9 | Independent human label validation; backup retention policy. |
+| 3 Shopify read-only | Application live; exit clauses met | None for read-only scope; store credentials were re-verified with a live sync on 2026-12-11. |
 | 4 Retrieval and context | Application live; exit clauses met on a synthetic corpus | Cloud run was a three-case smoke, not a quality benchmark. Two of 40 held-out assistant tasks miss in the all-products scope. |
 | 5 Graph and content review | Application live; one clause covered by agent review; graph-backed versus hybrid retrieval measured on a generated relational set ([results](../lab/README.md#graph-backed-versus-plain-hybrid-retrieval)) | Human accessibility/label review. The graph comparison does not cover entity resolution on real questions. |
 | 6 Approval and publishing | Done on the development store: implemented, reviewed and tested against a fake store, then run for real on 2026-12-12 with the owner's approval (publish with independent readback, kill switch blocking a second publish, exact reversal); enabled since `20261212-phase10-05` for that store only, kill switch on | Real merchant stores: out of scope; the kill-switch policy and the store-text fix found by the live run are recorded in release readiness. |
-| 7 Model training | Run on the local CPU: embedding fine-tune, ranker comparison, decision LoRA, preference tuning and a publish-proof simulator, all recorded with a 96-task challenge set ([results](../lab/README.md#results-2026-12-11-local-cpu-generated-data)) | The decision adapter is eligible for review only; serving it needs the unchanged held-out assistant evaluation (independent reviewer) and better abstention on missing evidence. |
+| 7 Model training | Run on the local CPU: embedding fine-tune, ranker comparison, decision LoRA, preference tuning and a publish-proof simulator, all recorded with a 96-task challenge set ([results](../lab/README.md#results-2026-12-11-local-cpu-generated-data)) | The decision adapter is eligible for review only; serving it needs the unchanged held-out assistant evaluation (written by an independent AI agent) and better abstention on missing evidence. |
 | 8 Recommendations and research | Implemented with keyword and bounded hybrid scoring and its own rate limit; switched on live on 2026-12-11 (release `20261211-phase10-02`) | Quality is measured only on generated data. |
 | 9 Operational hardening | Measured on the build PC: worker pickup, query plans at 1,000 workspaces, restore to a serving API, three failure drills and a 100-workspace workload with no errors; live runtime database password rotated with the old value proven rejected | Done on 2026-12-11/12 with owner approval: a small live load (169 requests at up to 3 req/s, no errors) and a forced status-check failure whose GitHub email arrived; alert route and retention decided by the owner. Larger server load stays unmeasured. |
-| 10 Release evidence and handover | Done for the engineering scope: clean-clone handover test by a fresh agent, three fresh reviews with their findings fixed, readiness reassessed, version 0.3.0 tagged `v0.3.0` and deployed as `20261211-phase10-01` with hash parity and a restore rehearsal | The owner-dependent rows in [release readiness](RELEASE-READINESS.md): a real-store publish, live export/deletion on a test account, and a human screen-reader pass. The read-only store re-sync ran on 2026-12-11 (UTC) after the owner enabled two-step verification. Assistant quality failed its fresh held-out bar (latest: 28/40 and 12/16 on release `20261212-phase10-04`). |
+| 10 Release evidence and handover | Done for the engineering scope: clean-clone handover test by a fresh agent, three fresh reviews with their findings fixed, readiness reassessed, version 0.3.0 tagged `v0.3.0` and deployed as `20261211-phase10-01` with hash parity and a restore rehearsal | The real-store publish and the live export/deletion cycle were completed on 2026-12-12. Remaining owner items are in [release readiness](RELEASE-READINESS.md). |
 
 Five separately recorded sequential phase deployments were part of the original
 plan for phases 1–5. They were delivered as integrated releases instead. That
@@ -109,7 +109,7 @@ This is an implementation roadmap; acceptance targets below are proposed gates,
 not results already achieved.
 
 Build a useful Shopify catalog application around a versioned evidence system,
-then demonstrate retrieval, model training, controlled agents, and operational
+then show retrieval, model training, controlled agents, and operational
 reliability. Use the existing shared server for the persistent application and
 all three clouds for bounded, useful deployments. Keep training separate from
 merchant credentials and publishing privileges.
@@ -514,7 +514,7 @@ Depends on draft quality, permissions and durable job state.
 | Infrastructure | Deploy write-capable worker only to the private VPS profile; use a separate dev-store credential/scope; authentication at every boundary; include telemetry and a publishing kill switch. |
 | QA and security | Unauthorized publish, stale/forged/replayed approvals, changed catalog after review, worker death after remote write, partial mutation, timeout with unknown outcome and post-write readback failures. |
 
-**Deployment:** VPS end-to-end workflow against a Shopify dev store only. Demonstrate
+**Deployment:** VPS end-to-end workflow against a Shopify dev store only. Show
 approved FAQ/description/alt/schema-related updates according to each supported
 Shopify field or theme mechanism. Theme unpublished does not isolate product-data writes.
 
@@ -628,7 +628,7 @@ large-model or merchant performance claim.
 **Exit criteria:** compare relevance, constraint satisfaction, diversity and catalog
 coverage against a simple baseline; complete one actually executed preference or
 distillation experiment and record gains/regressions; report whether multi-agent
-coordination is worth its overhead. Demonstrate the simulator rejects all seeded
+coordination is worth its overhead. Show the simulator rejects all seeded
 unauthorized publish attempts. Never infer conversion uplift from synthetic events.
 
 **Added requirements (2026-12-10):**
@@ -650,7 +650,7 @@ or suitable data is missing; they do not block the merchant application release.
 
 ## Phase 9 Operational hardening and deployment rehearsal
 
-**Outcome:** demonstrated failure recovery and a defensible capacity envelope.
+**Outcome:** failure recovery shown in drills and a defensible capacity envelope.
 Depends on a working publishing flow and stable model selection.
 
 | Parallel lane | Work in this phase |
@@ -737,7 +737,7 @@ Depends on all mandatory previous gates and a separate final review.
 
 **Deployment:** final versioned VPS initial release; Azure synthetic walkthrough; real
 AWS/GCP acceptance runs with resource/revision/invocation evidence. Historical
-evidence from earlier phases remains valid when trials have expired; demonstrate
+evidence from earlier phases remains valid when trials have expired; show
 local reproducibility and state that those cloud endpoints are retired. Do not
 reopen paid accounts to make a reference look live.
 

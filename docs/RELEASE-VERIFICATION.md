@@ -2,7 +2,20 @@
 
 [Website](https://vericommerce.zahidul-islam.com/) · [Evidence workspace](https://vericommerce.zahidul-islam.com/engine)
 
-This report records observed checks through **2026-10-18**. Counts are checks/artifacts or generated test records, not customers, broad model accuracy or continuous uptime. Later source changes do not inherit a deployment claim from this report.
+This report records observed checks, newest first. Counts are checks, artifacts or generated test records, not customers, broad model accuracy or continuous uptime. A later source change does not inherit a deployment claim from an earlier entry.
+
+## Version 0.3.0 releases — 2026-12-10 to 2026-12-12
+
+| Release | Source | What it added | Verification |
+|---|---|---|---|
+| `20261212-phase10-08` | `main` at `3f01125` | Answers quote sources only when every part of the question is answered | 249 files match the manifest, 8 routes, 4 healthy services, restore verified; live answer checks; fourth independent held-out set 40/40 with no critical answer |
+| `20261212-phase10-07` | `19321af` | Capped AI answer check; store records stored as readable sentences | Same parity checks; live answer and decline checks; third held-out set 39/40 with 1 critical (fixed in `-08`) |
+| `20261212-phase10-06` | `f37b4d2` | Two-step sign-in shows the code form | Same parity checks; owner signed in with a code; guarded publishing exercised on a real development store (publish and read-back, kill-switch refusal with HTTP 409, exact reversal) |
+| `20261212-phase10-05` | `59e47a5` (settings change only) | Publishing settings for the development store | Same parity checks |
+| `20261212-phase10-04` | `59e47a5` | Answer coverage rule; email links open the account view | Same parity checks; account cycle (register, confirm, sign in, export, delete) on the live site |
+| `20261211-phase10-01` to `-03` | `ccb556d` (tag `v0.3.0`) to `6e89681` | Phases 6–10: guarded publishing, model lab and registry, recommendations, operations hardening, handover | Same parity checks; recommendations switched on; small live load of 169 requests with no errors |
+
+At `-08` the backend and infrastructure suite passed 315 tests against PostgreSQL, the frontend passed type, lint, unit and browser checks, and hosted CI passed its application, secret-and-code and supply-chain jobs. Details and limits per requirement are in [release readiness](RELEASE-READINESS.md).
 
 ## Security and public release refresh — 2026-10-18
 

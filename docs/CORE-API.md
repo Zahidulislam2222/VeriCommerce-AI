@@ -34,7 +34,7 @@ const { products } = await response.json();
 | Route | Request / behavior |
 |---|---|
 | `GET /api/auth/me` | Authentication state, memberships, active tenant and capabilities |
-| `POST /api/auth/register` | `{email,password,tenant_name?}`; with email delivery on, always `202` with the same body and a confirmation link sent (an existing address gets a notice instead); with it off (test/demo only), creates the workspace and session |
+| `POST /api/auth/register` | `{email,password,tenant_name?}`; with email delivery on, always `202` with the same body and a confirmation link sent (an existing address gets a notice instead); with it off (test environments only), creates the workspace and session |
 | `POST /api/auth/verify` | `{token}` from the emailed link; confirms the address and accepts pending invitations; the user then signs in |
 | `POST /api/auth/verify/resend` · `POST /api/auth/password/forgot` | `{email}`; always `202` |
 | `POST /api/auth/password/reset` | `{token,password}`; ends every session of the account |
