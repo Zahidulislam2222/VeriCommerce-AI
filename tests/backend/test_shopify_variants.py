@@ -12,6 +12,7 @@ import pytest
 import test_identity_and_shopify as support
 from vericommerce_core.database import transaction
 from vericommerce_core.jobs import create_draft
+from vericommerce_core.shopify_repository import EVIDENCE_FORMAT
 
 
 @pytest.fixture(autouse=True)
@@ -256,7 +257,7 @@ def test_a_refresh_rewrites_records_imported_in_the_older_json_format(settings: 
             row = db.execute(
                 "SELECT payload->>'evidence_format' AS f FROM shopify_records WHERE tenant_id=%s", (tenant,)
             ).fetchone()
-        assert row and row["f"] == "2", row
+        assert row and row["f"] == str(EVIDENCE_FORMAT), row
 
 
 def test_a_same_timestamp_product_never_undoes_a_deletion(settings: Any) -> None:
@@ -299,3 +300,30 @@ def test_shopify_default_variant_leaves_no_placeholder_text(settings: Any) -> No
         assert texts and not any("Default Title" in t for t in texts), texts
         assert "Default Title" not in subtitles, subtitles
         assert text and "Default Title" not in text["text"], text
+
+
+def test_a_product_without_options_is_listed_once(settings: Any) -> None:
+    """2026-12-13: every simple product appeared twice, as itself and as its placeholder variant."""
+    config = support.configured(settings)
+    with support.browser(config) as client:
+        initialize(client, config, multiple())
+        ids = {p["id"] for p in client.get("/api/products").json()["products"]}
+        assert ids == {"shopify_123", "shopify_variant_321", "shopify_variant_322"}, ids
+        single = support.product()
+        variant = single["variants"]["nodes"][0]
+        variant.update(title="Default Title", sku="SIMPLE-1")
+        variant["selectedOptions"] = [{"name": "Title", "value": "Default Title"}]
+        single["updatedAt"] = (datetime.now(UTC) + timedelta(minutes=1)).isoformat()
+        support.install_provider(
+            client,
+            config,
+            [{"data": {"products": {"nodes": [single], "pageInfo": {"hasNextPage": False}}}}],
+        )
+        response = client.post("/api/shopify/sync", json={})
+        assert response.status_code == 200, response.text
+        products = {p["id"]: p for p in client.get("/api/products").json()["products"]}
+        assert set(products) == {"shopify_123"}, "only the product itself remains: " + str(set(products))
+        assert products["shopify_123"]["sku"] == "SIMPLE-1", "the product keeps its only variant's SKU"
+        assert context(client, product_id="shopify_123", sku="SIMPLE-1")["passages"], (
+            "exact SKU filter finds it"
+        )
