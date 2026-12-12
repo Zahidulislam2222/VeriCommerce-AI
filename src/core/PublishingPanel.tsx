@@ -15,9 +15,15 @@ function statusLabel(status: string): string {
 }
 
 /** Visible text of stored HTML, rendered as plain text so store markup is never interpreted. */
+/** Elements that start a new line in the store's rendering, so the review keeps those breaks. */
+const BLOCKS = 'p,div,li,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre,tr,table';
+
+/** Store markup as the plain text shoppers read: line breaks and paragraphs kept, markup and links dropped. */
 function visible(html: string): string {
   const document = new DOMParser().parseFromString(html, 'text/html');
-  return (document.body.textContent ?? '').replace(/\s+\n/g, '\n').trim();
+  document.body.querySelectorAll('br').forEach((element) => element.replaceWith('\n'));
+  document.body.querySelectorAll(BLOCKS).forEach((element) => element.append('\n\n'));
+  return (document.body.textContent ?? '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /** Count of non-text content (images, links, embeds, tables) that replacing the description would remove. */

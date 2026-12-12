@@ -458,6 +458,7 @@ test('contract publishing shows the exact change, confirms its binding and repor
   await page.getByRole('button', { name: 'Review the change' }).click();
   await expect(page.getByRole('heading', { name: 'Current store description' })).toBeVisible();
   await expect(page.locator('.phase-diff pre').first()).toHaveText('Old store text care guide');
+  expect(await page.locator('.phase-diff pre').nth(1).textContent(), 'line and paragraph breaks stay visible in the review').toBe('Fixture lamp\nVerified description');
   await expect(page.getByRole('alert').filter({ hasText: 'images, links or embedded content' })).toBeVisible();
   await expect(page.locator('.phase-diff a')).toHaveCount(0);
   await expect(page.locator('.phase-diff b')).toHaveCount(0);
