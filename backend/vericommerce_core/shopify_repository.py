@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 
 from . import repository
 from .database import Connection
-from .models import CatalogInput
+from .models import CatalogInput, StoreEvidenceWording
 from .settings import Settings
 from .shopify_protocol import PRODUCT_GID_PREFIX, VARIANT_GID_PREFIX
 
@@ -161,6 +161,9 @@ def normalized(payload: dict[str, Any]) -> dict[str, Any]:
     for item in media:
         if not isinstance(item, dict):
             raise HTTPException(422, "Shopify media must be an object")
+        alt = item.get("alt")
+        if alt is not None and (not isinstance(alt, str) or len(alt) > 1000):
+            raise HTTPException(422, "Shopify media description exceeds supported bounds")
         mapped_media.append(
             {key: item.get(key) for key in ("id", "alt", "mediaContentType") if item.get(key) is not None}
         )
@@ -172,6 +175,41 @@ def normalized(payload: dict[str, Any]) -> dict[str, Any]:
         "variants": mapped_variants,
         "media": mapped_media,
     }
+
+
+# Version of how store records become passages. 2 (2026-12-12): plain sentences, not JSON.
+EVIDENCE_FORMAT = 2
+
+
+# Shopify names the only variant of a product without options "Default Title" (option "Title").
+DEFAULT_VARIANT_TITLE = "Default Title"
+# Image alt text is the merchant's description, not an observation: never product copy.
+MEDIA_LABEL = "Unverified media metadata"
+
+
+def clean(value: Any) -> str:
+    return " ".join(str(value or "").split())
+
+
+def readable(kind: str, item: dict[str, Any], wording: dict[str, str]) -> str:
+    """Store records as plain sentences, because drafts and answers quote passages verbatim.
+    A record that says nothing a reader can use (Shopify's default variant, an image without
+    alt text) becomes no passage at all."""
+    if kind == "variants":
+        title = clean(item.get("title"))
+        title = "" if title == DEFAULT_VARIANT_TITLE else title
+        options = "; ".join(
+            f"{clean(o.get('name'))}: {clean(o.get('value'))}"
+            for o in item.get("selectedOptions") or []
+            if clean(o.get("name")) and clean(o.get("value")) not in ("", DEFAULT_VARIANT_TITLE)
+        )
+        sku = clean(item.get("sku"))
+        if not (title or options or sku):
+            return ""
+        text = wording["variant"] + (f" {title}" if title else "") + (f" ({options})" if options else "")
+        return text + (f", {wording['sku']} {sku}" if sku else "") + "."
+    alt = clean(item.get("alt"))
+    return f"{wording['image']}: {alt}" if alt else ""
 
 
 def source_id(number: str) -> str:
@@ -188,9 +226,18 @@ def apply_record(
 ) -> bool:
     number = product_number(payload.get("id"))
     current = db.execute(
-        "SELECT event_at,payload FROM shopify_records WHERE tenant_id=%s AND product_id=%s", (tenant, number)
+        "SELECT event_at,payload,deleted FROM shopify_records WHERE tenant_id=%s AND product_id=%s",
+        (tenant, number),
     ).fetchone()
-    if current and current["event_at"] >= event_at:
+    if current and (
+        current["event_at"] > event_at
+        or (
+            current["event_at"] == event_at
+            # A record imported in an older evidence format is rewritten by the next refresh even
+            # when the store has not changed it; an older store event never replaces a newer one.
+            and (current["deleted"] or current["payload"].get("evidence_format") == EVIDENCE_FORMAT)
+        )
+    ):
         return False
     product_id = "shopify_" + number
     if (
@@ -240,9 +287,14 @@ def apply_record(
             claims.append(
                 {"label": "Catalog description", "value": mapped["title"], "passage": mapped["description"]}
             )
-        for label, key in (("Catalog variant", "variants"), ("Unverified media metadata", "media")):
+        wording = StoreEvidenceWording.model_validate(
+            json.loads(settings.policy_path.read_text())["store_evidence_wording"]
+        ).model_dump()
+        for label, key in (("Catalog variant", "variants"), (MEDIA_LABEL, "media")):
             for item in mapped[key]:
-                passage = json.dumps(item, sort_keys=True, ensure_ascii=False)
+                passage = readable(key, item, wording)
+                if not passage:
+                    continue
                 if len(passage) > 4000:
                     raise HTTPException(422, "Shopify metadata exceeds passage bounds")
                 claims.append(
@@ -273,7 +325,8 @@ def apply_record(
                 if value:
                     variant_claims.append({"label": label, "value": value, "passage": f"{label}: {value}"})
             for option in variant["selectedOptions"]:
-                if option["name"].casefold() != "color":
+                # Shopify's placeholder option ("Title: Default Title") says nothing about the product.
+                if option["name"].casefold() != "color" and option["value"] != DEFAULT_VARIANT_TITLE:
                     variant_claims.append(
                         {
                             "label": "Catalog option " + option["name"],
@@ -286,7 +339,7 @@ def apply_record(
                     "id": "shopify_variant_" + variant["id"],
                     "parent_product_id": product_id,
                     "name": mapped["title"],
-                    "subtitle": variant["title"],
+                    "subtitle": "" if variant["title"] == DEFAULT_VARIANT_TITLE else variant["title"],
                     "category": mapped["product_type"],
                     "description": mapped["description"],
                     "sku": variant["sku"],
@@ -298,6 +351,7 @@ def apply_record(
                 }
             )
         mapped["variant_product_ids"] = sorted(children)
+        mapped["evidence_format"] = EVIDENCE_FORMAT
         catalog = CatalogInput.model_validate(
             {
                 "products": products,
