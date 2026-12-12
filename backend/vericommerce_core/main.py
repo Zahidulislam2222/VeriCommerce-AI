@@ -166,8 +166,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def overview(tenant_id: Tenant) -> dict[str, Any]:
         with transaction(config, tenant_id) as db:
             row = db.execute(
-                "SELECT (SELECT count(*) FROM products) AS products,"
-                "(SELECT count(*) FROM sources) AS sources,"
+                # Current products and sources only: retired ones stay stored (history, restores) but are
+                # not listed anywhere, so they are not counted either.
+                "SELECT (SELECT count(*) FROM products p WHERE NOT EXISTS "
+                "(SELECT 1 FROM product_tombstones t WHERE t.tenant_id=p.tenant_id "
+                "AND t.product_id=p.id)) AS products,"
+                "(SELECT count(*) FROM sources s WHERE NOT EXISTS (SELECT 1 FROM source_tombstones t "
+                "WHERE t.tenant_id=s.tenant_id AND t.source_id=s.id)) AS sources,"
                 "(SELECT count(*) FROM passages p JOIN sources s ON s.tenant_id=p.tenant_id "
                 "AND s.current_revision_id=p.revision_id WHERE NOT EXISTS "
                 "(SELECT 1 FROM source_tombstones t WHERE t.tenant_id=s.tenant_id "

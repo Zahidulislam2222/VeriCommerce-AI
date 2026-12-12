@@ -5,6 +5,7 @@ Dates describe recorded engineering work. Deployment and publication claims requ
 ## Unreleased — 2026-12-13 (to be deployed as `20261213-phase10-12`)
 
 - Publishing review: the "Current store description" and "Description after publishing" boxes keep the store's line breaks and paragraphs. They ran every paragraph together, so the reviewed text did not look like what shoppers see (the stored markup and the store itself were correct).
+- Overview: the product and source counts include only current products and sources. They also counted retired ones (deleted in the store, or replaced), so a store with 3 products could show 49.
 
 ## `20261213-phase10-11` — 2026-12-13
 
