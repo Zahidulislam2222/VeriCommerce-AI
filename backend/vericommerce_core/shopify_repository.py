@@ -190,9 +190,18 @@ def variant_products(mapped: dict[str, Any]) -> list[dict[str, Any]]:
     """Variants that become their own products. A product without options has one placeholder
     variant ("Default Title"); it is the product itself, so it gets no duplicate entry."""
     variants: list[dict[str, Any]] = mapped.get("variants", [])
-    if len(variants) == 1 and variants[0].get("title") == DEFAULT_VARIANT_TITLE:
-        return []
-    return variants
+    return [] if placeholder_only(variants) else variants
+
+
+def placeholder_only(variants: list[dict[str, Any]]) -> bool:
+    """One variant that is Shopify's placeholder: its title and every option value are "Default Title"."""
+    if len(variants) != 1:
+        return False
+    only = variants[0]
+    options = only.get("selectedOptions") or []
+    return only.get("title") == DEFAULT_VARIANT_TITLE and all(
+        option.get("value") == DEFAULT_VARIANT_TITLE for option in options
+    )
 
 
 # Image alt text is the merchant's description, not an observation: never product copy.
@@ -266,7 +275,9 @@ def apply_record(
     prior_children.update(
         row["id"]
         for row in db.execute(
-            "SELECT id FROM products WHERE tenant_id=%s AND fields->>'parent_product_id'=%s",
+            "SELECT id FROM products p WHERE tenant_id=%s AND fields->>'parent_product_id'=%s "
+            "AND NOT EXISTS (SELECT 1 FROM product_tombstones t WHERE t.tenant_id=p.tenant_id "
+            "AND t.product_id=p.id)",
             (tenant, product_id),
         ).fetchall()
     )
@@ -317,12 +328,15 @@ def apply_record(
                     }
                 )
         source = source_id(number)
+        # A product without options is its only variant: it keeps that variant's SKU and color as fields.
+        own = mapped["variants"][0] if placeholder_only(mapped["variants"]) else {}
         products = [
             {
                 "id": product_id,
                 "name": mapped["title"],
                 "category": mapped["product_type"],
                 "description": mapped["description"],
+                **({"sku": own["sku"], "color": own["color"]} if own else {}),
                 "claims": [
                     {**claim, "sourceId": source, "page": str(index + 1)}
                     for index, claim in enumerate(claims)

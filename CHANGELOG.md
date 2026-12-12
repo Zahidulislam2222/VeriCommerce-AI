@@ -4,7 +4,7 @@ Dates describe recorded engineering work. Deployment and publication claims requ
 
 ## Unreleased — 2026-12-13 (to be deployed as `20261213-phase10-11`)
 
-- Store catalog: a product without options is listed once. Shopify gives such a product one placeholder variant ("Default Title"), which was also added as a second product with the same name. Store evidence format 3: the next refresh rewrites existing records and retires those duplicates.
+- Store catalog: a product without options is listed once. Shopify gives such a product one placeholder variant ("Default Title"), which was also added as a second product with the same name. The product keeps that variant's SKU and color, so SKU search and filters still find it. Store evidence format 3: the next refresh rewrites existing records and retires those duplicates; because a simple product's store source changes once, its approved but unpublished drafts become stale and need approving again.
 
 ## `20261213-phase10-10` — 2026-12-13
 

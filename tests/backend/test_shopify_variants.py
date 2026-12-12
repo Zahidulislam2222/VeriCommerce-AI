@@ -311,7 +311,7 @@ def test_a_product_without_options_is_listed_once(settings: Any) -> None:
         assert ids == {"shopify_123", "shopify_variant_321", "shopify_variant_322"}, ids
         single = support.product()
         variant = single["variants"]["nodes"][0]
-        variant.update(title="Default Title", sku="")
+        variant.update(title="Default Title", sku="SIMPLE-1")
         variant["selectedOptions"] = [{"name": "Title", "value": "Default Title"}]
         single["updatedAt"] = (datetime.now(UTC) + timedelta(minutes=1)).isoformat()
         support.install_provider(
@@ -321,5 +321,9 @@ def test_a_product_without_options_is_listed_once(settings: Any) -> None:
         )
         response = client.post("/api/shopify/sync", json={})
         assert response.status_code == 200, response.text
-        ids = {p["id"] for p in client.get("/api/products").json()["products"]}
-        assert ids == {"shopify_123"}, "the options are gone, so only the product itself remains: " + str(ids)
+        products = {p["id"]: p for p in client.get("/api/products").json()["products"]}
+        assert set(products) == {"shopify_123"}, "only the product itself remains: " + str(set(products))
+        assert products["shopify_123"]["sku"] == "SIMPLE-1", "the product keeps its only variant's SKU"
+        assert context(client, product_id="shopify_123", sku="SIMPLE-1")["passages"], (
+            "exact SKU filter finds it"
+        )
