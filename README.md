@@ -65,7 +65,7 @@ Hosted CI runs type checks, linting, unit, backend (PostgreSQL) and browser test
 |---|---|
 | [Security policy](SECURITY.md) · [Privacy and law (US/EU)](docs/PRIVACY-AND-LEGAL.md) · [Accessibility](docs/ACCESSIBILITY.md) · [AI assistant](docs/AI-ASSISTANT.md) · [Roadmap](docs/ROADMAP.md) | [Setup](docs/SETUP.md) · [Architecture](docs/CORE-ARCHITECTURE.md) · [API](docs/CORE-API.md) · [Configuration](docs/CONFIGURATION.md) · [Contributing](CONTRIBUTING.md) |
 
-The full index is in [docs/README.md](docs/README.md). A narrative overview of the October 2026 release (version 0.2.0) is in the [technical overview](my-project-view/technical-overview.md) and its [PDF](my-project-view/VeriCommerce%20AI%20%E2%80%94%20Comprehensive%20Technical%20Overview.pdf).
+The full index is in [docs/README.md](docs/README.md). A narrative overview of version 0.3.0 (12 December 2026), with a before-and-after comparison against 0.2.0, is in the [technical overview](my-project-view/technical-overview.md) and its [PDF](my-project-view/VeriCommerce%20AI%20%E2%80%94%20Comprehensive%20Technical%20Overview.pdf).
 
 ## Contact and license
 
