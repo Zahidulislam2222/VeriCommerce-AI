@@ -644,13 +644,15 @@ test('contract a sign-in waiting for its second factor shows the code form, not 
   // The /auth/me body is the backend's pending shape (account_output; asserted in tests/backend/test_gate_identity.py).
   const calls = await mock(page);
   let verified = false;
+  let pendingSessionCalls = 0;
   const owner = { authenticated: true, user: { id: 'owner', email: 'owner@example.test' }, email_verified: true, mfa: { enabled: true, recent: true }, active_tenant_id: 'tenant-a', memberships: [{ tenant_id: 'tenant-a', name: 'Workspace A', role: 'owner' }], capabilities: ['read', 'edit', 'approve', 'manage_members', 'shopify'] };
   await page.route('**/api/auth/me', (route) => route.fulfill({ contentType: 'application/json', headers: { 'X-Workspace-ID': route.request().headers()['x-workspace-id'] || '' }, body: JSON.stringify(verified ? owner : { authenticated: false, mfa_pending: true, user: { email: 'owner@example.test' }, memberships: [], capabilities: [] }) }));
-  await page.route('**/api/session', (route) => verified ? route.fallback() : route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ detail: 'Enter your two-step verification code to continue' }) }));
+  await page.route('**/api/session', (route) => { if (verified) return route.fallback(); pendingSessionCalls += 1; return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ detail: 'Enter your two-step verification code to continue' }) }); });
   await page.route('**/api/auth/mfa/verify', (route) => { verified = true; return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'verified' }) }); });
   await page.goto('/engine#account');
   await expect(page.getByRole('heading', { name: 'Two-step verification', exact: true })).toBeVisible();
-  expect(calls.filter((call) => ['/session', '/products', '/sources', '/overview'].includes(call.path))).toHaveLength(0);
+  expect(pendingSessionCalls).toBe(0);
+  expect(calls.filter((call) => ['/products', '/sources', '/overview'].includes(call.path))).toHaveLength(0);
   await page.getByLabel(/code/i).first().fill('123456');
   await page.getByLabel(/code/i).first().press('Enter');
   await expect(page.getByRole('heading', { name: 'owner@example.test', exact: true })).toBeVisible();
