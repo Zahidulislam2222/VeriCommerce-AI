@@ -183,7 +183,10 @@ class Publisher:
                 raise HTTPException(502, "Shopify product page is invalid")
             if len(records) + len(nodes) > self.settings.max_products:
                 raise HTTPException(422, "Store catalog exceeds configured synchronization bounds")
-            records.extend(node for node in nodes if isinstance(node, dict))
+            if not all(isinstance(node, dict) for node in nodes):
+                # The read is authoritative (a product it omits is retired), so never skip an entry.
+                raise HTTPException(502, "Shopify product page is invalid")
+            records.extend(nodes)
             if not info.get("hasNextPage"):
                 return records
             cursor = info.get("endCursor")

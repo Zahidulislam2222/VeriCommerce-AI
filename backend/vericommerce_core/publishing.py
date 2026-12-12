@@ -23,6 +23,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Request
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import idempotency
@@ -43,7 +44,7 @@ from .publisher_client import (
 from .repository import audit, draft_by_id, ensure_current_draft
 from .security import authorized_transaction
 from .settings import Settings
-from .shopify_repository import apply_record, timestamp
+from .shopify_repository import apply_record, product_number, timestamp
 
 router = APIRouter(prefix="/api/publishing")
 FIELD = "description"
@@ -205,7 +206,9 @@ def import_catalog(_: EmptyBody, request: Request) -> dict[str, Any]:
         ).fetchone()
         if existing and existing["shop"] != settings.publisher_shop:
             raise HTTPException(409, "This workspace is bound to a different store")
-    # Provider reads run with no transaction or lock held.
+    # Provider reads run with no transaction or lock held. The read is complete or raises, so a
+    # product missing from it is no longer in the store.
+    read_started = datetime.now(UTC)
     records = publisher(settings, request).catalog()
     with authorized_transaction(request, tenant_id, "shopify") as db:
         tenant_lock(db, tenant_id)
@@ -224,14 +227,81 @@ def import_catalog(_: EmptyBody, request: Request) -> dict[str, Any]:
         except psycopg.errors.UniqueViolation:
             raise HTTPException(409, "The publishing store is already bound to another workspace") from None
         for product in records:
-            apply_record(db, tenant_id, product, timestamp(product.get("updatedAt")), False, settings)
+            apply_record(db, tenant_id, product, listed_at(db, tenant_id, product), False, settings)
+            db.execute(
+                "UPDATE shopify_records SET payload=payload || %s WHERE tenant_id=%s AND product_id=%s "
+                "AND NOT payload @> %s",
+                (
+                    Jsonb(PUBLISHING_ORIGIN),
+                    tenant_id,
+                    product_number(product.get("id")),
+                    Jsonb(PUBLISHING_ORIGIN),
+                ),
+            )
+        retired = retire_missing(db, tenant_id, records, read_started, settings)
         db.execute(
             "UPDATE publishing_targets SET imported_at=now(),products=%s WHERE tenant_id=%s",
             (len(records), tenant_id),
         )
         audit(db, tenant_id, "publishing.imported", settings.publisher_shop or "", settings)
-    log(logging.INFO, "publishing.imported", products=len(records))
-    return {"store": settings.publisher_shop, "products": len(records)}
+    log(logging.INFO, "publishing.imported", products=len(records), retired=retired)
+    return {"store": settings.publisher_shop, "products": len(records), "retired": retired}
+
+
+PUBLISHING_ORIGIN = {"origin": "publishing"}
+
+
+def listed_at(db: Connection, tenant_id: str, product: dict[str, Any]) -> datetime:
+    """A complete read that lists a product undoes an earlier refresh retirement of it.
+
+    Store timestamps are older than the retirement date, so the listing is dated just after it.
+    A deletion reported by the store itself is never undone here.
+    """
+    event = timestamp(product.get("updatedAt"))
+    current = db.execute(
+        "SELECT event_at,deleted,payload->>'retired_by' AS retired_by FROM shopify_records "
+        "WHERE tenant_id=%s AND product_id=%s",
+        (tenant_id, product_number(product.get("id"))),
+    ).fetchone()
+    if current and current["deleted"] and current["retired_by"] == "refresh" and current["event_at"] >= event:
+        return current["event_at"] + timedelta(microseconds=1)
+    return event
+
+
+def retire_missing(
+    db: Connection, tenant_id: str, records: list[dict[str, Any]], read_started: datetime, settings: Settings
+) -> int:
+    """Retire imported products that a complete store read no longer contains (deleted in the store).
+
+    Uses the same path as a store's delete notification. Only records this publishing binding
+    imported are considered; evidence kept from an earlier read-only store connection is left alone
+    (records from before origins were marked count only when the workspace never had one). The
+    retirement is dated before the read began by a second (store timestamps have whole seconds) plus
+    the configured clock skew, so a product the store created or changed during the read is not retired.
+    """
+    present = {product_number(product.get("id")) for product in records}
+    never_connected = not db.execute(
+        "SELECT 1 FROM shopify_connections WHERE tenant_id=%s", (tenant_id,)
+    ).fetchone()
+    rows = db.execute(
+        "SELECT product_id FROM shopify_records WHERE tenant_id=%s AND NOT deleted "
+        "AND (payload->>'origin'='publishing' OR %s)",
+        (tenant_id, never_connected),
+    ).fetchall()
+    retired_at = read_started.replace(microsecond=0) - timedelta(
+        seconds=1 + settings.shopify_clock_skew_seconds
+    )
+    retired = 0
+    for row in rows:
+        if row["product_id"] in present:
+            continue
+        if apply_record(db, tenant_id, {"id": row["product_id"]}, retired_at, True, settings):
+            db.execute(
+                "UPDATE shopify_records SET payload=payload || %s WHERE tenant_id=%s AND product_id=%s",
+                (Jsonb({**PUBLISHING_ORIGIN, "retired_by": "refresh"}), tenant_id, row["product_id"]),
+            )
+            retired += 1
+    return retired
 
 
 @router.post("/previews", status_code=201)
